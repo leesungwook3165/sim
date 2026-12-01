@@ -2,7 +2,10 @@ name: Update Fuel Price
 
 on:
   schedule:
-    - cron: "0 0 * * *"   # 매일 09:00 KST (UTC 00:00)
+    # BunkerIndex 부산항 가격은 그날 저녁~자정 사이 업로드되므로 두 번 돌림.
+    # Actions 는 best-effort — 실제 실행이 20~30분 지연될 수 있으나 실용상 무관.
+    - cron: "0 0 * * *"    # 09:00 KST (UTC 00:00) — 전날 늦게 올라온 가격 확보
+    - cron: "0 13 * * *"   # 22:00 KST (UTC 13:00) — 그날 저녁 업로드된 가격 확보
   workflow_dispatch:        # 수동 실행 가능
 
 jobs:

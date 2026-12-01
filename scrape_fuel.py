@@ -143,8 +143,27 @@ def patch_html(data: dict) -> bool:
     return False
 
 
+def is_same_data(new: dict, prev: dict) -> bool:
+    """가격·환율·소스 날짜가 전부 동일하면 True → 쓰기 skip (fetched_at 만 다른 중복 커밋 방지)."""
+    if not prev:
+        return False
+    keys = ("price_date", "vlsfo_usd_per_mt", "lsmgo_usd_per_mt",
+            "usd_krw_rate", "jpy_krw_rate", "fx_date")
+    return all(new.get(k) == prev.get(k) for k in keys)
+
+
 if __name__ == "__main__":
     data = scrape()
-    OUT.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(json.dumps(data, ensure_ascii=False, indent=2))
-    patch_html(data)
+    prev = None
+    if OUT.exists():
+        try:
+            prev = json.loads(OUT.read_text(encoding="utf-8"))
+        except Exception:
+            prev = None
+    if is_same_data(data, prev):
+        print("No change (price_date/prices/fx all identical) - skip write.")
+        print(json.dumps(prev, ensure_ascii=False, indent=2))
+    else:
+        OUT.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        patch_html(data)
