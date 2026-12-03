@@ -57,22 +57,29 @@
   .toolbar .trip-pick .lbl {
     padding:0 8px 0 10px; font-size:11px; color:var(--text3);
   }
-  /* 왕복 가는/오는 날짜 피커 — 툴바에 inline */
-  .toolbar .rt-date-pick {
+  /* 조회 기간 피커 — 편도/왕복 공용 (내용만 바뀜) */
+  .toolbar .trip-date-pick {
     display:inline-flex; align-items:center; gap:6px; padding:3px 10px;
     background:rgba(74,158,255,0.08); border:1px solid rgba(74,158,255,0.28); border-radius:5px;
     font-size:11.5px;
   }
-  .toolbar .rt-date-pick .lbl { color:var(--text3); font-size:10.5px; letter-spacing:.2px; }
-  .toolbar .rt-date-pick .arr { color:var(--text3); font-size:10px; }
-  .toolbar .rt-date-pick input[type=date] {
+  .toolbar .trip-date-pick .mode-oneway,
+  .toolbar .trip-date-pick .mode-round {
+    display:none; align-items:center; gap:6px;
+  }
+  .toolbar .trip-date-pick.mode-active-oneway .mode-oneway,
+  .toolbar .trip-date-pick.mode-active-round  .mode-round { display:inline-flex; }
+  .toolbar .trip-date-pick .lbl { color:var(--text3); font-size:10.5px; letter-spacing:.2px; }
+  .toolbar .trip-date-pick .arr { color:var(--text3); font-size:10px; }
+  .toolbar .trip-date-pick .range-len { color:var(--text3); font-size:10.5px; margin-left:2px; }
+  .toolbar .trip-date-pick input[type=date] {
     width:125px; background:var(--bg4); color:var(--text); border:1px solid var(--border);
     border-radius:3px; padding:3px 6px; font-size:11.5px; font-family:inherit;
     color-scheme:dark; cursor:pointer;
   }
-  .toolbar .rt-date-pick input[type=date]:hover { border-color:var(--accent); }
-  .toolbar .rt-date-pick input[type=date]:focus { outline:none; border-color:var(--accent); }
-  .toolbar .rt-date-pick .stay-badge {
+  .toolbar .trip-date-pick input[type=date]:hover { border-color:var(--accent); }
+  .toolbar .trip-date-pick input[type=date]:focus { outline:none; border-color:var(--accent); }
+  .toolbar .trip-date-pick .stay-badge {
     margin-left:4px; padding:2px 8px; background:var(--accent); color:#000;
     border-radius:10px; font-size:10.5px; font-weight:700; letter-spacing:-.2px;
   }
@@ -311,9 +318,25 @@
     <div class="toolbar">
       <div class="range-nav">
         <button onclick="shiftRange(-30)">◄</button>
-        <span id="rangeLabel">—</span>
+        <div class="trip-date-pick" id="tripDatePick"
+             title="편도: 조회 시작일 / 왕복: 가는·오는 날짜 — 클릭해서 변경">
+          <!-- 편도 : 단일 시작일 + 범위 라벨 -->
+          <span class="mode-oneway">
+            <input type="date" id="rangeStartInput" onchange="onRangeStartChange()">
+            <span class="range-len"><span id="rangeLenLabel">+120일</span></span>
+          </span>
+          <!-- 왕복 : 가는·오는 2 피커 + 체류 N박 뱃지 -->
+          <span class="mode-round">
+            <span class="lbl">가는</span>
+            <input type="date" id="rtDepartInput" onchange="onRtDateInput('depart')">
+            <span class="arr">→</span>
+            <span class="lbl">오는</span>
+            <input type="date" id="rtReturnInput" onchange="onRtDateInput('return')">
+            <span class="stay-badge"><span id="stayLabelVal">2박</span></span>
+          </span>
+        </div>
         <button onclick="shiftRange(+30)">►</button>
-        <button onclick="resetRange()" title="오늘 기준 60일로 되돌리기">오늘부터</button>
+        <button onclick="resetRange()" title="오늘 기준 4개월로 되돌리기">오늘부터</button>
       </div>
       <button class="primary" onclick="refreshAll()" id="btnRefresh">60일 재조회</button>
 
@@ -330,15 +353,6 @@
         <button data-trip="round" onclick="setTripType('round')">왕복</button>
       </div>
 
-      <div class="rt-date-pick" id="rtDatePick" style="display:none"
-           title="왕복 가는/오는 날짜 — 클릭해서 변경">
-        <span class="lbl">가는</span>
-        <input type="date" id="rtDepartInput" onchange="onRtDateInput('depart')">
-        <span class="arr">→</span>
-        <span class="lbl">오는</span>
-        <input type="date" id="rtReturnInput" onchange="onRtDateInput('return')">
-        <span class="stay-badge"><span id="stayLabelVal">2박</span></span>
-      </div>
 
       <div class="class-pick" title="좌석 등급 — 변경 시 캐시 폐기 후 재조회 필요">
         <span class="lbl">좌석:</span>
@@ -665,18 +679,32 @@ function applySettingsToUI() {
   document.querySelectorAll('.trip-pick button[data-trip]').forEach(b => {
     b.classList.toggle('on', b.dataset.trip === state.settings.tripType);
   });
-  // 왕복 날짜 피커 — 왕복 모드에서만 노출. depart/return 입력 + 체류 N박 뱃지.
-  const rtPick = document.getElementById('rtDatePick');
+  // 통합 기간 피커 — 편도/왕복에 따라 내용이 다른 섹션 노출
+  const tripPick = document.getElementById('tripDatePick');
+  const isRound = state.settings.tripType === 'round';
+  if (tripPick) {
+    tripPick.classList.toggle('mode-active-oneway', !isRound);
+    tripPick.classList.toggle('mode-active-round',   isRound);
+  }
+  const today = new Date(); today.setHours(0,0,0,0);
+  const rangeEnd = new Date(state.rangeStart.getTime() + (RANGE_DAYS - 1) * DAY_MS);
+  const maxStr = FMT_DATE(rangeEnd);
+  const minStr = FMT_DATE(today);
+
+  // 편도 : 시작일 input + 범위 길이 라벨
+  const startInp = document.getElementById('rangeStartInput');
+  const rangeLen = document.getElementById('rangeLenLabel');
+  if (startInp) {
+    startInp.min = FMT_DATE(new Date(today.getTime() - 30 * DAY_MS));  // 최대 30일 과거
+    startInp.value = FMT_DATE(state.rangeStart);
+  }
+  if (rangeLen) rangeLen.textContent = `+${RANGE_DAYS}일`;
+
+  // 왕복 : 가는·오는 input + 체류 뱃지
   const rtDepartInp = document.getElementById('rtDepartInput');
   const rtReturnInp = document.getElementById('rtReturnInput');
   const stayLabelVal = document.getElementById('stayLabelVal');
-  const isRound = state.settings.tripType === 'round';
-  if (rtPick) rtPick.style.display = isRound ? 'inline-flex' : 'none';
   if (isRound) {
-    const today = new Date(); today.setHours(0,0,0,0);
-    const rangeEnd = new Date(state.rangeStart.getTime() + (RANGE_DAYS - 1) * DAY_MS);
-    const minStr = FMT_DATE(today);
-    const maxStr = FMT_DATE(rangeEnd);
     if (rtDepartInp) {
       rtDepartInp.min = minStr;
       rtDepartInp.max = maxStr;
@@ -691,7 +719,17 @@ function applySettingsToUI() {
   if (stayLabelVal) stayLabelVal.textContent = `${stayNightsFromSel()}박`;
 }
 
-// 툴바 date input 변경 핸들러 — depart/return 세팅 후 리렌더
+// 편도 모드 시작일 input 변경 → rangeStart 갱신 + 재조회
+function onRangeStartChange() {
+  const inp = document.getElementById('rangeStartInput');
+  if (!inp || !inp.value) return;
+  const d = PARSE_DATE(inp.value);
+  d.setHours(0,0,0,0);
+  state.rangeStart = d;
+  refreshAll();
+}
+
+// 왕복 date input 변경 핸들러 — depart/return 세팅 후 리렌더
 function onRtDateInput(which) {
   const depEl = document.getElementById('rtDepartInput');
   const retEl = document.getElementById('rtReturnInput');
@@ -1309,9 +1347,7 @@ function renderCalendar() {
   sec.appendChild(inner);
   wrap.appendChild(sec);
 
-  document.getElementById('rangeLabel').textContent =
-    `${start.getFullYear()}.${start.getMonth()+1}.${start.getDate()} ~ ${end.getFullYear()}.${end.getMonth()+1}.${end.getDate()} (${RANGE_DAYS}일)`;
-  applySettingsToUI();     // 체류 라벨·날짜 피커 값 재갱신
+  applySettingsToUI();     // 통합 피커 값 재갱신 (시작일·가는·오는·체류)
 }
 function setActiveDir(dirKey) {
   state.activeDir = dirKey;
