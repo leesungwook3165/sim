@@ -6,20 +6,20 @@ fare_optimizer.html 전용 로컬 프록시 서버 — CORS 우회용.
     python proxy_server.py
 
 구조:
-    /                → fare_optimizer.html 기본 페이지
-    /<file>          → 정적 파일 그대로 (SimpleHTTPRequestHandler 상속)
-    /serpapi?...     → https://serpapi.com/search.json 으로 투명 프록시
-                       (CORS 헤더 자동 추가, 응답 그대로 전달)
-    /camellia?...    → koreaferry.co.kr 2-step 세션 호출 대행
-                       POST index_post (세션 쿠키 수립) → GET plan HTML
-                       쿼리 파라미터: oufuku, ow, ow_date, rt, rt_date, number,
-                                      process, harbor, date
+    /                        → fare_optimizer.html 기본 페이지
+    /<file>                  → 정적 파일 그대로 (SimpleHTTPRequestHandler 상속)
+    /serpapi?...             → https://serpapi.com/search.json 으로 투명 프록시
+    /camellia?...            → koreaferry.co.kr 세션 호출 대행 (단건, HTML 반환)
+    /camellia/batch?dir=out|ret&dates=YYYY-MM-DD,...
+                             → 1 POST 세션 + N GET → JSON 배열 (파싱 서버사이드)
 
 의존성: Python 표준 라이브러리만 — pip install 없음.
 포트: 3000 (환경변수 PORT 로 변경 가능)
 """
 
+import json
 import os
+import re
 import sys
 import http.cookiejar
 from http.server import HTTPServer, SimpleHTTPRequestHandler
@@ -72,6 +72,85 @@ def fetch_camellia(params):
         return r.read().decode('utf-8', errors='replace')
 
 
+# ── batch : 1 POST + N GET → 파싱된 JSON 배열 ──────────────────────────────
+_TR_RE    = re.compile(r'<tr\s+class="plan[^"]*"([^>]*)>([\s\S]*?)</tr>', re.I)
+_ID_RE    = re.compile(r'data-trplan=["\']?(\d+)')
+_NAME_RE  = re.compile(r'class="plan-name"[^>]*>([^<]+)')
+_PRICE_RE = re.compile(r'<b\s+class="lead"[^>]*>([\d,]+)</b>')
+_NA_RE    = re.compile(r'<td[^>]*colspan=["\']?4["\']?[^>]*>([\s\S]*?)</td>')
+_TAG_RE   = re.compile(r'<[^>]+>')
+
+
+def parse_plans(html):
+    plans = []
+    for m in _TR_RE.finditer(html):
+        attrs, body = m.group(1), m.group(2)
+        id_m    = _ID_RE.search(attrs)
+        name_m  = _NAME_RE.search(body)
+        price_m = _PRICE_RE.search(body)
+        na_m    = _NA_RE.search(body)
+        price = int(price_m.group(1).replace(',', '')) if price_m else None
+        note = ''
+        if na_m:
+            note = _TAG_RE.sub(' ', na_m.group(1))
+            note = ' '.join(note.split())
+        plans.append({
+            'plan_id':   id_m.group(1) if id_m else '',
+            'name':      name_m.group(1).strip() if name_m else '',
+            'price':     price,
+            'available': (not na_m) and bool(price),
+            'note':      note,
+        })
+    bookable = [p['price'] for p in plans if p['available'] and p['price']]
+    listed   = [p['price'] for p in plans if p['price']]
+    return {
+        'krw_min':  min(bookable) if bookable else (min(listed) if listed else None),
+        'sold_out': (not bookable) and bool(listed),
+        'plans':    plans,
+    }
+
+
+def fetch_camellia_batch(dir_key, dates):
+    """1 POST + N GET. 세션 쿠키 재사용. JSON 직렬화 가능 dict 리스트 반환."""
+    for_return = (dir_key == 'ret')
+    jar = http.cookiejar.CookieJar()
+    opener = build_opener(HTTPCookieProcessor(jar))
+    opener.addheaders = [
+        ('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) fare_optimizer_proxy'),
+        ('Accept-Language', 'ko-KR,ko;q=0.9'),
+        ('Accept', 'text/html,application/xhtml+xml'),
+        ('Referer', CAMELLIA_BASE + '/'),
+    ]
+    # Step 1 : 첫 날짜로 POST 세션 수립
+    seed = dates[0] if dates else ''
+    post_fields = {
+        'oufuku':  '1',
+        'ow':      '1' if for_return else '2',
+        'ow_date': seed,
+        'rt':      '2' if for_return else '1',
+        'rt_date': '',
+        'number':  '1',
+    }
+    post_body = urlencode(post_fields).encode('utf-8')
+    post_req = Request(CAMELLIA_POST, data=post_body, method='POST')
+    post_req.add_header('Content-Type', 'application/x-www-form-urlencoded')
+    opener.open(post_req, timeout=20).read()
+
+    process = '2' if for_return else '1'
+    harbor  = '1' if for_return else '2'
+    results = []
+    for date in dates:
+        plan_url = CAMELLIA_PLAN_FMT.format(process=process, harbor=harbor, date=date)
+        try:
+            with opener.open(plan_url, timeout=20) as r:
+                html = r.read().decode('utf-8', errors='replace')
+            parsed = parse_plans(html)
+            results.append({'date': date, 'ok': True, **parsed})
+        except Exception as e:
+            results.append({'date': date, 'ok': False, 'error': str(e)})
+    return results
+
+
 class ProxyHandler(SimpleHTTPRequestHandler):
     def _send_cors_headers(self):
         self.send_header('Access-Control-Allow-Origin', '*')
@@ -119,6 +198,44 @@ class ProxyHandler(SimpleHTTPRequestHandler):
                 self._send_cors_headers()
                 self.end_headers()
                 self.wfile.write(f'{{"error":"Proxy error: {e}"}}'.encode())
+        elif parsed.path == '/camellia/batch':
+            qs = parse_qs(parsed.query)
+            dir_key = (qs.get('dir', [''])[0]) == 'ret' and 'ret' or 'out'
+            dates = [d.strip() for d in (qs.get('dates', [''])[0]).split(',') if d.strip()]
+            if not dates:
+                self.send_response(400)
+                self.send_header('Content-Type', 'application/json')
+                self._send_cors_headers()
+                self.end_headers()
+                self.wfile.write(b'{"error":"dates query required (CSV)"}')
+                return
+            try:
+                results = fetch_camellia_batch(dir_key, dates)
+                body = json.dumps(results, ensure_ascii=False).encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
+                self._send_cors_headers()
+                self.end_headers()
+                self.wfile.write(body)
+            except HTTPError as e:
+                body_raw = e.read() if hasattr(e, 'read') else str(e).encode()
+                self.send_response(e.code)
+                self.send_header('Content-Type', 'application/json')
+                self._send_cors_headers()
+                self.end_headers()
+                self.wfile.write(body_raw)
+            except URLError as e:
+                self.send_response(502)
+                self.send_header('Content-Type', 'application/json')
+                self._send_cors_headers()
+                self.end_headers()
+                self.wfile.write(f'{{"error":"Camellia batch upstream failed: {e.reason}"}}'.encode())
+            except Exception as e:
+                self.send_response(500)
+                self.send_header('Content-Type', 'application/json')
+                self._send_cors_headers()
+                self.end_headers()
+                self.wfile.write(f'{{"error":"Camellia batch error: {e}"}}'.encode())
         elif parsed.path == '/camellia':
             qs = parse_qs(parsed.query)
             params = {k: v[0] for k, v in qs.items() if v}

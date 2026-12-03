@@ -1164,117 +1164,94 @@ async function serpApiFetch(dateStr, dir) {
 // ══════════════════════════════════════════════════════════════════
 //  카멜리아 (뉴카멜리아호 PUS↔FUK 야간 페리) 호출 — 2-step 세션
 // ══════════════════════════════════════════════════════════════════
-// 프록시 경유 (CORS + 세션 쿠키 필요). 방향별로 가는편(PUS→FUK) · 오는편(FUK→PUS) 각각 조회.
-async function camelliaFetch(dateStr, dirKey) {
-  const forReturn = dirKey === 'ret';
-
-  // 경로 : localhost 는 /camellia (proxy_server.py), 그 외는 전용 Camellia Worker + /camellia.
-  //        SerpApi 워커와 분리 — 각자 전용 도메인.
+// ── batch 호출 : 1 POST 세션 + N GET → JSON 배열. 서버사이드 HTML 파싱.
+// 응답 element : { date, ok, krw_min, sold_out, plans:[{plan_id,name,price,available,note}] }
+async function camelliaBatchFetch(dirKey, dates) {
   const useLocal  = !CAMELLIA_PROXY;
   const useWorker = CAMELLIA_PROXY && CAMELLIA_PROXY.startsWith('https://');
   let base;
-  if (useLocal)       base = new URL('/camellia', location.origin);
-  else if (useWorker) base = new URL(CAMELLIA_PROXY.replace(/\/+$/, '') + '/camellia');
-  else return null;    // Worker 미설정 → 카멜리아 데이터 생략
-
-  // 편도 1회 조회 — dir 에 따라 POST 바디·GET 경로 변경.
-  //   out(가는편 PUS→FUK) : oufuku=1 ow=2 ow_date=X, GET plan/1/2/X
-  //   ret(오는편 FUK→PUS) : oufuku=1 ow=1 ow_date=X, GET plan/2/1/X
-  base.searchParams.set('oufuku',  '1');
-  base.searchParams.set('ow',      forReturn ? '1' : '2');
-  base.searchParams.set('ow_date', dateStr);
-  base.searchParams.set('rt',      forReturn ? '2' : '1');
-  base.searchParams.set('rt_date', '');
-  base.searchParams.set('number',  '1');
-  base.searchParams.set('process', forReturn ? '2' : '1');
-  base.searchParams.set('harbor',  forReturn ? '1' : '2');
-  base.searchParams.set('date',    dateStr);
-
+  if (useLocal)       base = new URL('/camellia/batch', location.origin);
+  else if (useWorker) base = new URL(CAMELLIA_PROXY.replace(/\/+$/, '') + '/camellia/batch');
+  else return null;
+  base.searchParams.set('dir', dirKey === 'ret' ? 'ret' : 'out');
+  base.searchParams.set('dates', dates.join(','));
   const res = await fetch(base.toString());
-  if (!res.ok) throw new Error('Camellia HTTP ' + res.status);
-  const html = await res.text();
-  return parseCamelliaHTML(html, dateStr);
+  if (!res.ok) throw new Error('Camellia batch HTTP ' + res.status);
+  return await res.json();
 }
 
-// koreaferry.co.kr plan HTML 파싱.
-//   tr.plan[data-trplan=ID]
-//     ├ span.plan-name   → 등급명
-//     ├ b.lead           → 가격 (KRW, 숫자+쉼표)
-//     └ td[colspan='4']  → 예약 불가 사유 (있으면 available=false)
-function parseCamelliaHTML(html, dateStr) {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  const plans = [];
-  doc.querySelectorAll('tr.plan').forEach(tr => {
-    const nameEl = tr.querySelector('span.plan-name, .plan-name');
-    const priceEl = tr.querySelector('b.lead, .lead');
-    const naEl = tr.querySelector('td[colspan="4"]');
-    const name = nameEl ? nameEl.textContent.trim() : '';
-    const priceText = priceEl ? priceEl.textContent.trim() : '';
-    const price = +priceText.replace(/[^\d]/g, '') || null;
-    const planId = tr.dataset.trplan || tr.getAttribute('data-trplan') || '';
-    const available = !naEl && !!price;
-    const note = naEl ? naEl.textContent.replace(/\s+/g, ' ').trim() : '';
-    plans.push({ planId, name, price, available, note });
-  });
-  const availablePrices = plans.filter(p => p.available).map(p => p.price);
-  const krw_min = availablePrices.length ? Math.min(...availablePrices) : null;
-  return {
-    krw_min,
-    plans,
-    fetchedAt: Date.now(),
-    dateStr,
-  };
-}
+// 레거시 단건 camelliaFetch · parseCamelliaHTML 는 batch 로 전면 대체되어 제거.
+//   서버(워커/proxy_server.py) 가 HTML 파싱까지 수행하고 JSON 으로 반환하므로
+//   클라이언트는 DOMParser 쓸 일 없음.
 
 // 표시용 가격 — 예약 가능 최저가 우선, 전 등급 매진이면 게시된 최저 운임 + soldOut.
-// plans 가 비면 (휴항·미판매) null.
+// batch 결과 : { krw_min, soldOut (bool), plans } — soldOut 플래그가 명시적으로 세팅됨.
+// legacy 단건 결과 : { krw_min, plans } — soldOut 는 plans 로부터 유도.
 function camView(cam) {
   if (!cam) return null;
+  if (typeof cam.soldOut === 'boolean') {
+    return cam.krw_min ? { price: cam.krw_min, soldOut: cam.soldOut } : null;
+  }
+  // legacy shape
   if (cam.krw_min) return { price: cam.krw_min, soldOut: false };
   const listed = (cam.plans || []).map(p => p.price).filter(Boolean);
   if (!listed.length) return null;
   return { price: Math.min(...listed), soldOut: true };
 }
 
-// 카멜리아 전 날짜 조회 — 가까운 날짜부터, TTL 내 캐시는 건너뜀. 렌더는 호출측에서 완료 후 1회.
-//   dirKey : 'out' → PUS→FUK (가는편, process=1 harbor=2, bucket:camellia)
-//            'ret' → FUK→PUS (오는편, process=2 harbor=1, bucket:camellia_ret)
+// 카멜리아 전 날짜 조회 — batch 엔드포인트 사용 (1 POST + N GET, 서버 파싱).
+//   dirKey : 'out' → 가는편, bucket:camellia / 'ret' → 오는편, bucket:camellia_ret
+// N개 날짜를 ~30개씩 청크로 나눠 호출 (HTTP URL 길이 제한 + 응답 크기 완충).
 let _camRun = 0;
 async function fillCamellia(dates, dirKey, statusPrefix, onProgress) {
   const run = ++_camRun;
   const bucketName = dirKey === 'ret' ? 'camellia_ret' : 'camellia';
   if (!state.data[bucketName]) state.data[bucketName] = {};
   const bucket = state.data[bucketName];
+  // 구 보간·더미 흔적 폐기
   Object.keys(bucket).forEach(k => {
     if (bucket[k] && (bucket[k].camInterpolated || bucket[k].isMock)) delete bucket[k];
   });
+  // TTL 내 캐시는 건너뜀
   const toFetch = dates.filter((ds, i) => {
     const c = bucket[ds];
     return !(c && (Date.now() - (c.fetchedAt || 0)) < CACHE_TTL(i) * 3600 * 1000);
   });
   const statusEl = document.getElementById('statusMode');
-  const CAM_BATCH = 3;
+  const CHUNK = 30;
   let done = 0, fail = 0;
-  for (let b = 0; b < toFetch.length; b += CAM_BATCH) {
+  for (let b = 0; b < toFetch.length; b += CHUNK) {
     if (run !== _camRun) return;
-    await Promise.all(toFetch.slice(b, b + CAM_BATCH).map(async ds => {
-      try {
-        const cam = await camelliaFetch(ds, dirKey);
-        if (cam) bucket[ds] = cam;
-      } catch (e) {
-        fail++;
-        console.warn('[Camellia]', dirKey, ds, e.message || e);
-      }
-      done++;
-    }));
+    const chunk = toFetch.slice(b, b + CHUNK);
+    try {
+      const items = await camelliaBatchFetch(dirKey, chunk);
+      (items || []).forEach(it => {
+        if (!it || !it.date) return;
+        if (it.ok) {
+          bucket[it.date] = {
+            krw_min:   it.krw_min,
+            soldOut:   !!it.sold_out,
+            plans:     it.plans || [],
+            fetchedAt: Date.now(),
+          };
+          done++;
+        } else {
+          fail++;
+          console.warn('[Camellia batch]', dirKey, it.date, it.error);
+        }
+      });
+    } catch (e) {
+      fail += chunk.length;
+      console.warn('[Camellia batch]', dirKey, 'chunk failed:', e.message || e);
+    }
     if (run !== _camRun) return;
-    if (onProgress) onProgress(done, toFetch.length);
-    if (b % (CAM_BATCH * 5) === 0) saveData();
-    if (b + CAM_BATCH < toFetch.length) await new Promise(r => setTimeout(r, 300));
+    if (onProgress) onProgress(Math.min(done + fail, toFetch.length), toFetch.length);
+    saveData();
+    if (b + CHUNK < toFetch.length) await new Promise(r => setTimeout(r, 200));
   }
   saveData();
   const dirLbl = dirKey === 'ret' ? '오는편' : '가는편';
-  statusEl.textContent = `${statusPrefix} · 카멜리아 ${dirLbl} ${done - fail}건` + (fail ? ` (실패 ${fail})` : '');
+  statusEl.textContent = `${statusPrefix} · 카멜리아 ${dirLbl} ${done}건` + (fail ? ` (실패 ${fail})` : '');
 }
 
 // 더미 카멜리아 데이터 — 실제 가격대 기반 (공식 운임표 참고)
