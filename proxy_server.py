@@ -83,6 +83,11 @@ _TAG_RE   = re.compile(r'<[^>]+>')
 
 _SOLD_OUT_RE = re.compile(r'매진|예약\s*하실\s*수\s*없')
 _QTY_RE      = re.compile(r'\d+\s*실\s*\d+\s*실')
+_INPUT_RE    = re.compile(r'<input[^>]+class="[^"]*spinner-ow[^"]*"[^>]*>', re.I)
+_KBN_RE      = re.compile(r'''data-kbn=["']?(\d+)''')
+_KBNNAME_RE  = re.compile(r'''data-kbnname=["']([^"']+)''')
+_DFARE_RE    = re.compile(r'''data-fare=["']?(\d+)''')
+_MFARE_RE    = re.compile(r'''data-member_fare=["']?(\d+)''')
 
 
 def _classify_note(note):
@@ -91,6 +96,31 @@ def _classify_note(note):
     if _SOLD_OUT_RE.search(note):     return False
     if _QTY_RE.search(note):          return True
     return False
+
+
+def _parse_fares(tr_body):
+    """<input class='spinner-ow'> 태그 data-* 로 연령별 요금 추출."""
+    fares = []
+    seen = set()
+    for m in _INPUT_RE.finditer(tr_body):
+        tag = m.group(0)
+        kbn_m = _KBN_RE.search(tag)
+        if not kbn_m:
+            continue
+        kbn = kbn_m.group(1)
+        if kbn in seen:
+            continue
+        seen.add(kbn)
+        nm_m    = _KBNNAME_RE.search(tag)
+        fare_m  = _DFARE_RE.search(tag)
+        mfare_m = _MFARE_RE.search(tag)
+        fares.append({
+            'kbn':          kbn,
+            'name':         nm_m.group(1).strip() if nm_m else '',
+            'price':        int(fare_m.group(1))  if fare_m  else None,
+            'member_price': int(mfare_m.group(1)) if mfare_m else None,
+        })
+    return fares
 
 
 def parse_plans(html):
@@ -117,6 +147,7 @@ def parse_plans(html):
             'price':     price,
             'available': available,
             'note':      note,
+            'fares':     _parse_fares(body),
         })
     bookable = [p['price'] for p in plans if p['available'] and p['price']]
     listed   = [p['price'] for p in plans if p['price']]

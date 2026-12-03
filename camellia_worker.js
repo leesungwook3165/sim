@@ -97,6 +97,32 @@ function _classifyNote(note) {
   return { available: false };
 }
 
+// <input class="spinner-ow ..."> 태그 내부 data-* 로 연령별 요금 추출.
+// kbn : 1=성인, 3=소인, 4=유아, 9=영아 (서버 정의)
+function _parseFares(trBody) {
+  const fares = [];
+  const seen = new Set();
+  const inputRe = /<input[^>]+class="[^"]*spinner-ow[^"]*"[^>]*>/gi;
+  let im;
+  while ((im = inputRe.exec(trBody)) !== null) {
+    const tag = im[0];
+    const kbnM   = /data-kbn=["']?(\d+)/.exec(tag);
+    const kbn    = kbnM ? kbnM[1] : null;
+    if (!kbn || seen.has(kbn)) continue;    // 같은 row 안 중복 input 제외
+    seen.add(kbn);
+    const nmM    = /data-kbnname=["']([^"']+)/.exec(tag);
+    const fareM  = /data-fare=["']?(\d+)/.exec(tag);
+    const mfareM = /data-member_fare=["']?(\d+)/.exec(tag);
+    fares.push({
+      kbn,
+      name:         nmM ? nmM[1].trim() : '',
+      price:        fareM  ? parseInt(fareM[1], 10)  : null,
+      member_price: mfareM ? parseInt(mfareM[1], 10) : null,
+    });
+  }
+  return fares;
+}
+
 function parsePlans(html) {
   const plans = [];
   const trRe = /<tr\s+class="plan[^"]*"([^>]*)>([\s\S]*?)<\/tr>/gi;
@@ -110,8 +136,6 @@ function parsePlans(html) {
     const naM   = /<td[^>]*colspan=["']?4["']?[^>]*>([\s\S]*?)<\/td>/.exec(body);
     const price = prM ? parseInt(prM[1].replace(/,/g, ''), 10) : null;
     const note  = naM ? naM[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
-    // colspan=4 cell 없으면 표준 '예약 가능' (ex: 2등 일반실).
-    // 있으면 note 로 매진/가용 판정.
     const available = naM
       ? (_classifyNote(note).available && Number.isFinite(price))
       : Number.isFinite(price);
@@ -121,6 +145,7 @@ function parsePlans(html) {
       price:     Number.isFinite(price) ? price : null,
       available,
       note,
+      fares:     _parseFares(body),
     });
   }
   const bookable = plans.filter(p => p.available && p.price).map(p => p.price);
