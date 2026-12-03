@@ -1938,7 +1938,7 @@ function _buildRtTotalBar() {
 
   // 카멜리아 breakdown (왕복 운임 + 부대비용 합 분리) — 체크 ON 시
   let camBreakdown = '';
-  if (camTotal != null && state.settings.includeCamFees && cam1 && cam2) {
+  if (camTotal != null && state.settings.includeCamFees !== false && cam1 && cam2) {
     const fareSum = cam1.price + cam2.price;
     const feeSum = camFeesPerAdult(departDir()) + camFeesPerAdult(returnDir());
     camBreakdown = ` <span style="color:var(--text3);font-size:10px">(운임 ${fareSum.toLocaleString('ko-KR')} + 부대 ${feeSum.toLocaleString('ko-KR')})</span>`;
@@ -2156,7 +2156,7 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
           const feeDep = camFeesPerAdult(departDir());
           const feeRet = camFeesPerAdult(returnDir());
           const feeTotal = feeDep + feeRet;
-          const camSubRt = state.settings.includeCamFees
+          const camSubRt = state.settings.includeCamFees !== false
             ? `<div class="cam-sub" ${camStyle}>운임 <b>${WON_MAN(camFareSum)}</b> + 부대 <b>${WON_MAN(feeTotal)}</b> <span style="color:#a89060">(가 ${WON_MAN(feeDep)} · 오 ${WON_MAN(feeRet)})</span></div>`
             : '';
           camRowRt = `<div class="cam-row" ${camStyle}>
@@ -2181,7 +2181,7 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
           const feeAmt = camFeesPerAdult(dir.key);
           const total = camFullPrice(cv.price, dir.key);
           const camStyle = cv.soldOut ? 'style="opacity:.6"' : '';
-          const camSub = state.settings.includeCamFees
+          const camSub = state.settings.includeCamFees !== false
             ? `<div class="cam-sub" ${camStyle}>운임 <b>${WON_MAN(cv.price)}</b> + 부대 <b>${WON_MAN(feeAmt)}</b></div>`
             : '';
           camRow = `<div class="cam-row" ${camStyle}>
@@ -2599,7 +2599,7 @@ function populateModal(dStr, dirKey) {
     const phys = dirKey === 'ret' ? 'FUK→PUS' : 'PUS→FUK';
     const roleTag = isRoundMode ? (isClickDepart ? '가는편 · ' : '오는편 · ') : '';
     const dirSfx = ` · ${roleTag}${phys}`;
-    const feeSfx = state.settings.includeCamFees ? ' (부대비용 포함)' : '';
+    const feeSfx = state.settings.includeCamFees !== false ? ' (부대비용 포함)' : '';
     const headPrice = (isRoundMode && rtTotal)
       ? `${rtTotal.toLocaleString('ko-KR')}<span class="u">원 왕복합산${feeSfx}</span>`
       : `${cvFull.toLocaleString('ko-KR')}<span class="u">원 ${cv.soldOut ? '(전 등급 매진)' : '최저'}${feeSfx}</span>`;
@@ -2612,7 +2612,7 @@ function populateModal(dStr, dirKey) {
     const returnFees = camFeesPerAdult(returnDir());
     let rtSubline = '';
     if (isRoundMode && otherCam) {
-      if (state.settings.includeCamFees) {
+      if (state.settings.includeCamFees !== false) {
         rtSubline = `<div class="cam-rt-sub">
           가는 <b>${departPrice.toLocaleString('ko-KR')}</b>원 (운임 ${departFare.toLocaleString('ko-KR')} + 부대 ${departFees.toLocaleString('ko-KR')})
           + 오는 <b>${returnPrice.toLocaleString('ko-KR')}</b>원 (운임 ${returnFare.toLocaleString('ko-KR')} + 부대 ${returnFees.toLocaleString('ko-KR')})
