@@ -37,7 +37,9 @@ function corsHeaders(origin, allowed) {
 }
 
 // ── 세션 수립 : POST /index_post 1회 → ci_session 쿠키 ─────────────────────
-async function establishSession(dirKey, seedDate) {
+// number : 조회 인원수. 1 이면 1등실 이상 전부 "인원 부족" 으로 가려짐.
+//          5 면 2등~5인 화실 전체가 정확한 매진/가용 상태를 반환 (선사 모니터링 권장).
+async function establishSession(dirKey, seedDate, number) {
   const forReturn = dirKey === 'ret';
   const postFields = new URLSearchParams({
     oufuku:  '1',
@@ -45,7 +47,7 @@ async function establishSession(dirKey, seedDate) {
     ow_date: seedDate,
     rt:      forReturn ? '2' : '1',
     rt_date: '',
-    number:  '1',
+    number:  String(number || 1),
   });
   const r = await fetch(CAMELLIA_POST, {
     method:   'POST',
@@ -84,6 +86,17 @@ async function fetchPlanHtml(dirKey, date, cookieStr) {
 //          <span class="plan-name">...</span>
 //          <b class="lead">숫자,쉼표</b>
 //          <td colspan="4">(있으면 예약불가 사유)</td>
+// colspan=4 cell 안 텍스트로 가용성 판정 :
+//   "매진" / "예약 하실 수 없" → unavailable
+//   "실 ... 실" (예: "1 실 1 실" — 남은 실/전체 실 수량 표시) → available
+//   그 외 (빈 cell 등) → 기본 unavailable
+function _classifyNote(note) {
+  if (!note) return { available: false };
+  if (/매진|예약\s*하실\s*수\s*없/.test(note)) return { available: false };
+  if (/\d+\s*실\s*\d+\s*실/.test(note))        return { available: true };
+  return { available: false };
+}
+
 function parsePlans(html) {
   const plans = [];
   const trRe = /<tr\s+class="plan[^"]*"([^>]*)>([\s\S]*?)<\/tr>/gi;
@@ -97,11 +110,16 @@ function parsePlans(html) {
     const naM   = /<td[^>]*colspan=["']?4["']?[^>]*>([\s\S]*?)<\/td>/.exec(body);
     const price = prM ? parseInt(prM[1].replace(/,/g, ''), 10) : null;
     const note  = naM ? naM[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
+    // colspan=4 cell 없으면 표준 '예약 가능' (ex: 2등 일반실).
+    // 있으면 note 로 매진/가용 판정.
+    const available = naM
+      ? (_classifyNote(note).available && Number.isFinite(price))
+      : Number.isFinite(price);
     plans.push({
       plan_id:   idM ? idM[1] : '',
       name:      nmM ? nmM[1].trim() : '',
       price:     Number.isFinite(price) ? price : null,
-      available: !naM && Number.isFinite(price),
+      available,
       note,
     });
   }
@@ -121,7 +139,8 @@ async function handleCamelliaSingle(request, cors) {
   const q = new URL(request.url).searchParams;
   const dirKey = (q.get('process') === '2' && q.get('harbor') === '1') ? 'ret' : 'out';
   const date = q.get('date') || q.get('ow_date') || '';
-  const cookieStr = await establishSession(dirKey, date);
+  const number = parseInt(q.get('number') || '1', 10) || 1;
+  const cookieStr = await establishSession(dirKey, date, number);
   const html = await fetchPlanHtml(dirKey, date, cookieStr);
   return new Response(html, {
     status:  200,
@@ -135,14 +154,15 @@ async function handleCamelliaBatch(request, cors) {
   const dirKey = q.get('dir') === 'ret' ? 'ret' : 'out';
   const datesParam = q.get('dates') || '';
   const dates = datesParam.split(',').map(s => s.trim()).filter(Boolean);
+  const number = parseInt(q.get('number') || '5', 10) || 5;    // batch 기본 5 (선사 모니터링용)
   if (!dates.length) {
     return new Response(JSON.stringify({ error: 'dates query required (CSV)' }), {
       status: 400, headers: { ...cors, 'Content-Type': 'application/json' },
     });
   }
 
-  // 세션 1회만 수립 (첫 날짜로)
-  const cookieStr = await establishSession(dirKey, dates[0]);
+  // 세션 1회만 수립 (첫 날짜로) — number 적용
+  const cookieStr = await establishSession(dirKey, dates[0], number);
 
   // N개 날짜 병렬 GET — 세션 쿠키 공유. koreaferry 서버 부담 완화 위해 4개씩 배치.
   const BATCH = 4;

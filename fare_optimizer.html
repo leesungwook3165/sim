@@ -1257,6 +1257,7 @@ async function camelliaBatchFetch(dirKey, dates) {
   else return null;
   base.searchParams.set('dir', dirKey === 'ret' ? 'ret' : 'out');
   base.searchParams.set('dates', dates.join(','));
+  base.searchParams.set('number', '5');     // 2등~5인화실/특등실까지 상태 정확 판정
   const res = await fetch(base.toString());
   if (!res.ok) throw new Error('Camellia batch HTTP ' + res.status);
   return await res.json();

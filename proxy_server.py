@@ -81,6 +81,18 @@ _NA_RE    = re.compile(r'<td[^>]*colspan=["\']?4["\']?[^>]*>([\s\S]*?)</td>')
 _TAG_RE   = re.compile(r'<[^>]+>')
 
 
+_SOLD_OUT_RE = re.compile(r'매진|예약\s*하실\s*수\s*없')
+_QTY_RE      = re.compile(r'\d+\s*실\s*\d+\s*실')
+
+
+def _classify_note(note):
+    """colspan=4 cell 안 텍스트로 가용성 판정 — worker 와 동일 로직."""
+    if not note:                      return False
+    if _SOLD_OUT_RE.search(note):     return False
+    if _QTY_RE.search(note):          return True
+    return False
+
+
 def parse_plans(html):
     plans = []
     for m in _TR_RE.finditer(html):
@@ -94,11 +106,16 @@ def parse_plans(html):
         if na_m:
             note = _TAG_RE.sub(' ', na_m.group(1))
             note = ' '.join(note.split())
+        # colspan=4 cell 없으면 표준 '예약 가능' / 있으면 note 로 판정
+        if na_m:
+            available = _classify_note(note) and bool(price)
+        else:
+            available = bool(price)
         plans.append({
             'plan_id':   id_m.group(1) if id_m else '',
             'name':      name_m.group(1).strip() if name_m else '',
             'price':     price,
-            'available': (not na_m) and bool(price),
+            'available': available,
             'note':      note,
         })
     bookable = [p['price'] for p in plans if p['available'] and p['price']]
@@ -110,8 +127,10 @@ def parse_plans(html):
     }
 
 
-def fetch_camellia_batch(dir_key, dates):
-    """1 POST + N GET. 세션 쿠키 재사용. JSON 직렬화 가능 dict 리스트 반환."""
+def fetch_camellia_batch(dir_key, dates, number=5):
+    """1 POST + N GET. 세션 쿠키 재사용. JSON 직렬화 가능 dict 리스트 반환.
+    number 기본 5 — 1등 2/4/5인실 및 특등실까지 매진/가용 상태가 정확히 반환됨.
+    """
     for_return = (dir_key == 'ret')
     jar = http.cookiejar.CookieJar()
     opener = build_opener(HTTPCookieProcessor(jar))
@@ -129,7 +148,7 @@ def fetch_camellia_batch(dir_key, dates):
         'ow_date': seed,
         'rt':      '2' if for_return else '1',
         'rt_date': '',
-        'number':  '1',
+        'number':  str(number),
     }
     post_body = urlencode(post_fields).encode('utf-8')
     post_req = Request(CAMELLIA_POST, data=post_body, method='POST')
@@ -202,6 +221,10 @@ class ProxyHandler(SimpleHTTPRequestHandler):
             qs = parse_qs(parsed.query)
             dir_key = (qs.get('dir', [''])[0]) == 'ret' and 'ret' or 'out'
             dates = [d.strip() for d in (qs.get('dates', [''])[0]).split(',') if d.strip()]
+            try:
+                number = int(qs.get('number', ['5'])[0]) or 5
+            except Exception:
+                number = 5
             if not dates:
                 self.send_response(400)
                 self.send_header('Content-Type', 'application/json')
@@ -210,7 +233,7 @@ class ProxyHandler(SimpleHTTPRequestHandler):
                 self.wfile.write(b'{"error":"dates query required (CSV)"}')
                 return
             try:
-                results = fetch_camellia_batch(dir_key, dates)
+                results = fetch_camellia_batch(dir_key, dates, number)
                 body = json.dumps(results, ensure_ascii=False).encode('utf-8')
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json; charset=utf-8')
