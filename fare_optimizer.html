@@ -155,6 +155,32 @@
   .agg-grid .st .hi { color:var(--high); font-weight:600; }
   .agg-grid .ct  { font-size:10px; color:var(--text3); white-space:nowrap; }
 
+  /* 왕복 우클릭 컨텍스트 메뉴 */
+  .rt-ctx-menu {
+    position:fixed; z-index:250; display:none;
+    background:var(--bg2); border:1px solid var(--border2); border-radius:7px;
+    padding:4px 0; min-width:180px;
+    box-shadow:0 6px 20px rgba(0,0,0,0.5);
+    font-size:12px;
+  }
+  .rt-ctx-menu.open { display:block; }
+  .rt-ctx-menu .rt-ctx-head {
+    padding:8px 12px 6px; border-bottom:1px solid var(--border);
+    font-size:11px; color:var(--text2); display:flex; align-items:baseline; gap:6px;
+  }
+  .rt-ctx-menu .rt-ctx-head small { color:var(--text3); font-size:10px; }
+  .rt-ctx-menu #rtCtxDate { font-weight:700; color:var(--text); font-variant-numeric:tabular-nums; }
+  .rt-ctx-menu button {
+    display:flex; align-items:center; gap:8px; width:100%; text-align:left;
+    padding:9px 14px; background:transparent; border:0; color:var(--text);
+    cursor:pointer; font-family:inherit; font-size:12px;
+  }
+  .rt-ctx-menu button:hover { background:rgba(74,158,255,0.1); color:var(--accent); }
+  .rt-ctx-menu button .dot { display:inline-block; width:8px; height:8px; border-radius:50%; }
+  .rt-ctx-menu button.rt-ctx-cancel {
+    color:var(--text3); border-top:1px solid var(--border); margin-top:4px; padding-top:7px;
+  }
+
   /* 왕복 모드 조합 총액 요약 바 — 캘린더 상단 상시 노출 */
   .rt-total-bar {
     display:flex; align-items:center; gap:14px; flex-wrap:wrap;
@@ -512,15 +538,11 @@
         <button data-tc="4" onclick="setClass(4)">퍼스트</button>
       </div>
 
-      <div class="class-pick cam-class-pick" title="카멜리아 등급 — 캘린더 셀에 이 등급 가격 표시 (실속Ⅰ/Ⅱ 통합 중 최저)">
+      <div class="class-pick cam-class-pick" title="카멜리아 등급 — 캘린더 셀에 이 등급 가격 표시 (실속Ⅰ/Ⅱ 통합 중 최저). 부대비용 자동 포함.">
         <span class="lbl">카멜리아:</span>
         <select id="camClassSel" onchange="setCamClass(this.value)">
           <!-- JS 로 options 생성 -->
         </select>
-        <label class="fee-chk" title="출국세·유류할증·관광기금·터미널이용료 (성인 1인) 합산. ow +21,000원·rt +45,710원">
-          <input type="checkbox" id="camFeeChk" onchange="setIncludeCamFees(this.checked)">
-          <span>부대비용</span>
-        </label>
       </div>
 
       <div class="class-pick" title="고속선 등급 — 데이터 소스 미연결 (향후 확장용)" style="opacity:.55">
@@ -643,6 +665,21 @@
     </div>
 
   </div>
+</div>
+
+<!-- ======================= 왕복 우클릭 메뉴 ======================= -->
+<div class="rt-ctx-menu" id="rtCtxMenu">
+  <div class="rt-ctx-head">
+    <span id="rtCtxDate">—</span>
+    <small>이 날짜를</small>
+  </div>
+  <button class="rt-ctx-depart" onclick="rtCtxSetDepart()">
+    <span class="dot" style="background:var(--low)"></span>가는편으로 설정
+  </button>
+  <button class="rt-ctx-return" onclick="rtCtxSetReturn()">
+    <span class="dot" style="background:var(--mid)"></span>오는편으로 설정
+  </button>
+  <button class="rt-ctx-cancel" onclick="rtCtxClose()">취소</button>
 </div>
 
 <!-- ======================= 공식 운임표 팝업 ======================= -->
@@ -817,7 +854,6 @@ function loadSettings() {
     tripType:'oneway', stayNights:2,            // 'oneway' | 'round', 체류일
     originSide:'PUS',                           // 왕복 출발지 'PUS' | 'FUK' (가는편 시작점)
     camClass:'2등일반실',                        // 카멜리아 등급 (셀 표시용). 기본 가장 낮은 등급.
-    includeCamFees:false,                       // 카멜리아 가격에 부대비용 (유류·출국세·터미널) 합산 여부
   };
   try { return Object.assign(defaults, JSON.parse(localStorage.getItem('fareOptSettings') || '{}')); }
   catch(_) { return defaults; }
@@ -875,9 +911,6 @@ function applySettingsToUI() {
     }
     camSel.value = state.settings.camClass || '2등일반실';
   }
-  // 부대비용 체크박스 동기화
-  const feeChk = document.getElementById('camFeeChk');
-  if (feeChk) feeChk.checked = !!state.settings.includeCamFees;
   // 편도/왕복 토글 하이라이트
   document.querySelectorAll('.trip-pick button[data-trip]').forEach(b => {
     b.classList.toggle('on', b.dataset.trip === state.settings.tripType);
@@ -1035,13 +1068,6 @@ function setCamClass(key) {
   const valid = CAM_CLASS_OPTIONS.some(o => o.key === key);
   if (!valid) return;
   state.settings.camClass = key;
-  saveSettings();
-  renderCalendar();
-  renderDetail();
-}
-// 부대비용 포함 토글
-function setIncludeCamFees(on) {
-  state.settings.includeCamFees = !!on;
   saveSettings();
   renderCalendar();
   renderDetail();
@@ -1529,10 +1555,10 @@ function camFeesPerAdult(dirKey) {
   const side = dirKey === 'ret' ? CAM_FEES.rt : CAM_FEES.ow;
   return (side.deptax || 0) + (side.fuel || 0) + (side.fund || 0) + (side.term || 0);
 }
-// 토글 ON 이면 운임 + 부대비용. OFF 면 운임 그대로.
+// 운임 + 부대비용 (항상 포함). koreaferry 공식 예약시 실제 총액에 맞춰 표기.
 function camFullPrice(price, dirKey) {
   if (!price) return price;
-  return state.settings.includeCamFees ? price + camFeesPerAdult(dirKey) : price;
+  return price + camFeesPerAdult(dirKey);
 }
 
 const CAM_CLASS_OPTIONS = [
@@ -1748,12 +1774,30 @@ function aggregateCamelliaPlans(dirKey) {
   return rows;
 }
 
-// 왕복 통합운임 요약 바 — depart/return 조합의 왕복 총액을 한 줄로.
-// 항공 왕복 (편도 2개 합) · 카멜리아 왕복 (편도 2개 합) · 추천 운임 (왕복) · 비교 델타.
+// 왕복 통합운임 요약 바 — 왕복 모드면 항상 노출 (미설정 상태도 '미설정' 으로 표기)
+// 셀 우클릭으로 가는/오는 세팅하는 흐름이라 사용자가 '지금 뭐 설정되어 있나' 를 한눈에 봐야 함.
 function _buildRtTotalBar() {
   const dStr1 = state.rtDepart && state.rtDepart.date;
   const dStr2 = state.rtReturn && state.rtReturn.date;
-  if (!dStr1 || !dStr2) return null;
+  const fmtD = d => `${d.getMonth()+1}.${d.getDate()} (${DOW[d.getDay()]})`;
+
+  // 미완성 상태 처리 — 둘 다 세팅 전이면 안내 바, 하나만 있으면 반쪽 상태 바
+  if (!dStr1 || !dStr2) {
+    const bar = document.createElement('div');
+    bar.className = 'rt-total-bar rt-total-bar-pending';
+    const depPart = dStr1
+      ? `<b style="color:var(--low)">가는 ${fmtD(PARSE_DATE(dStr1))} ✓</b>`
+      : `<span style="color:var(--text3)">가는 미설정</span>`;
+    const retPart = dStr2
+      ? `<b style="color:var(--mid)">오는 ${fmtD(PARSE_DATE(dStr2))} ✓</b>`
+      : `<span style="color:var(--text3)">오는 미설정</span>`;
+    bar.innerHTML = `
+      <span class="label">왕복 선택</span>
+      <span class="dates">${depPart} <span style="color:var(--text3)">→</span> ${retPart}</span>
+      <span class="sep"></span>
+      <span class="hint" style="color:var(--text3);font-size:11px">셀 <b style="color:var(--text2)">우클릭</b> → '가는편으로 설정' · '오는편으로 설정'</span>`;
+    return bar;
+  }
   const depDirK = departDir(), retDirK = returnDir();
   const d1 = state.data[depDirK] && state.data[depDirK][dStr1];
   const d2 = state.data[retDirK] && state.data[retDirK][dStr2];
@@ -1764,7 +1808,6 @@ function _buildRtTotalBar() {
   const recTotal = (d1 && d2) ? ((d1.ferryRec || 0) + (d2.ferryRec || 0)) : null;
 
   const dd1 = PARSE_DATE(dStr1), dd2 = PARSE_DATE(dStr2);
-  const fmtD = d => `${d.getMonth()+1}.${d.getDate()}`;
   const stayLbl = `${stayNightsFromSel()}박`;
 
   // 델타 (카멜리아 vs 항공)
@@ -1804,8 +1847,8 @@ function renderCalendar() {
     months.push(new Date(cursor));
     cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
   }
-  // ── 왕복 통합운임 요약 바 ── (캘린더 상단 상시 노출, 왕복 모드만)
-  if (state.settings.tripType === 'round' && state.rtDepart && state.rtReturn) {
+  // ── 왕복 통합운임 요약 바 ── (왕복 모드에선 항상 노출 — 미설정 안내 포함)
+  if (state.settings.tripType === 'round') {
     const totalBar = _buildRtTotalBar();
     if (totalBar) wrap.appendChild(totalBar);
   }
@@ -1820,38 +1863,15 @@ function renderCalendar() {
     : DIRECTIONS;
   orderedDirs.forEach(dir => {
     const btn = document.createElement('button');
-    const isDepartTab = dir.key === departDir();
-    const isReturnTab = dir.key === returnDir();
-    // 왕복 모드 상태별 뱃지 결정
-    //   depart 미세팅 : 가는편 ⬤, 오는편 상관없음
-    //   depart 세팅 완료 : 가는편 '✓ 날짜' (muted), 오는편 '← 선택해주세요' (강조)
-    //   return 세팅 완료 : 둘 다 '✓ 날짜'
+    // 탭은 순수 '뷰 전환' 용 — 선택(가는/오는) 은 셀 우클릭 메뉴 담당
     let roleTag = '';
-    let hint = '';
     if (isRoundTabs) {
-      if (isDepartTab) {
-        if (state.rtDepart) {
-          const dd = PARSE_DATE(state.rtDepart.date);
-          roleTag = `<span class="rt-role done">✓ 가는편</span> <span class="rt-done-date">${dd.getMonth()+1}.${dd.getDate()}</span>`;
-          btn.classList.add('rt-completed');
-        } else {
-          roleTag = `<span class="rt-role depart-pending">● 가는편</span>`;
-          btn.classList.add('rt-pending');
-        }
-      } else if (isReturnTab) {
-        if (state.rtReturn && state.rtDepart) {
-          const dd = PARSE_DATE(state.rtReturn.date);
-          roleTag = `<span class="rt-role done">✓ 오는편</span> <span class="rt-done-date">${dd.getMonth()+1}.${dd.getDate()}</span>`;
-          btn.classList.add('rt-completed');
-        } else if (state.rtDepart) {
-          roleTag = `<span class="rt-role return-pending">← 오는편 선택</span>`;
-          btn.classList.add('rt-pending');
-        } else {
-          roleTag = `<span class="rt-role">● 오는편</span>`;
-        }
-      }
+      const isDepartTab = dir.key === departDir();
+      const label = isDepartTab ? '가는편' : '오는편';
+      const color = isDepartTab ? 'var(--low)' : 'var(--mid)';
+      roleTag = `<span class="dir-sub-mono" style="color:${color};font-weight:700">${label}</span> `;
     }
-    btn.innerHTML = `${roleTag ? roleTag + ' ' : ''}<b>${dir.nm}</b><span class="dir-sub-mono">${dir.from} → ${dir.to}</span>`;
+    btn.innerHTML = `${roleTag}<b>${dir.nm}</b><span class="dir-sub-mono">${dir.from} → ${dir.to}</span>`;
     if (dir.key === state.activeDir) btn.classList.add('on');
     btn.onclick = () => setActiveDir(dir.key);
     tabsBar.appendChild(btn);
@@ -2036,7 +2056,19 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
     } else {
       cell.innerHTML = `<div class="d${dowCls}">${d}${todayDot}</div>`;
     }
-    if (clickable) cell.addEventListener('click', () => selectDate(dStr, dir.key));
+    if (clickable) {
+      cell.addEventListener('click', () => selectDate(dStr, dir.key));
+      // 왕복 모드 : 우클릭으로 가는/오는 설정 메뉴
+      cell.addEventListener('contextmenu', (e) => rtCtxOpen(e, dStr));
+      // 호버 : 현재 선택 상태 암시 (가는/오는/범위 내/일반)
+      const hintParts = [`${y}.${m+1}.${d} (${['일','월','화','수','목','금','토'][dow]})`];
+      if (state.settings.tripType === 'round') {
+        if (state.rtDepart && state.rtDepart.date === dStr) hintParts.push('✓ 가는편 선택됨');
+        else if (state.rtReturn && state.rtReturn.date === dStr) hintParts.push('✓ 오는편 선택됨');
+        else hintParts.push('우클릭으로 가는편·오는편 설정');
+      }
+      cell.title = hintParts.join(' · ');
+    }
     grid.appendChild(cell);
   }
   wrap.appendChild(grid);
@@ -2047,35 +2079,63 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
 //  셀 선택 + 사이드 상세 + 모달
 // ══════════════════════════════════════════════════════════════════
 function selectDate(dStr, dirKey) {
-  const isRound = state.settings.tripType === 'round';
-  if (isRound) {
-    if (dirKey === departDir()) {
-      // 가는편 클릭 → depart 세팅 + 자동 오는편 탭 전환 (모달 억제, 바로 return 고르도록 유도)
-      state.rtDepart = { date: dStr };
-      // return 이 아예 없거나 depart 이하면 임시로 depart+2일 로만 세팅 (사용자가 오는편 탭에서 다시 선택)
-      if (!state.rtReturn || PARSE_DATE(state.rtReturn.date) <= PARSE_DATE(dStr)) {
-        const retD = new Date(PARSE_DATE(dStr).getTime() + 2 * DAY_MS);
-        state.rtReturn = { date: FMT_DATE(retD) };
-      }
-      state.activeDir = returnDir();     // 자동 탭 전환
-      renderCalendar();
-      renderDetail();
-      return;                             // 모달 안 열음
-    }
-    // 오는편 클릭 → depart 이전이면 무시, 아니면 return 확정 + 모달 open
-    if (state.rtDepart && PARSE_DATE(dStr) <= PARSE_DATE(state.rtDepart.date)) return;
-    state.rtReturn = { date: dStr };
-    renderCalendar();
-    renderDetail();
-    openModal(dStr, dirKey);
-    return;
-  }
+  // 좌클릭은 모든 모드에서 모달(상세) 만 열음. 선택(가는/오는) 은 우클릭 메뉴로.
   state.selected = { date: dStr, dir: dirKey };
   document.querySelectorAll('.cell').forEach(c =>
     c.classList.toggle('sel', c.dataset.date === dStr && c.dataset.dir === dirKey));
   renderDetail();
   openModal(dStr, dirKey);
 }
+// 우클릭 메뉴 — 가는편/오는편 설정
+function rtCtxOpen(e, dStr) {
+  if (state.settings.tripType !== 'round') return;
+  e.preventDefault();
+  const menu = document.getElementById('rtCtxMenu');
+  menu.dataset.date = dStr;
+  // 커서 근처 + 화면 경계 넘어서지 않게 보정
+  const mx = Math.min(e.clientX, window.innerWidth  - 200);
+  const my = Math.min(e.clientY, window.innerHeight - 180);
+  menu.style.left = mx + 'px';
+  menu.style.top  = my + 'px';
+  const dd = PARSE_DATE(dStr);
+  document.getElementById('rtCtxDate').textContent = `${dd.getFullYear()}.${dd.getMonth()+1}.${dd.getDate()} (${DOW[dd.getDay()]})`;
+  menu.classList.add('open');
+}
+function rtCtxClose() {
+  const m = document.getElementById('rtCtxMenu');
+  if (m) m.classList.remove('open');
+}
+function rtCtxSetDepart() {
+  const menu = document.getElementById('rtCtxMenu');
+  const dStr = menu && menu.dataset.date;
+  if (!dStr) return;
+  state.rtDepart = { date: dStr };
+  // return 이 depart 이전·동일이면 depart+2일로 임시 보정
+  if (!state.rtReturn || PARSE_DATE(state.rtReturn.date) <= PARSE_DATE(dStr)) {
+    const r = new Date(PARSE_DATE(dStr).getTime() + 2 * DAY_MS);
+    state.rtReturn = { date: FMT_DATE(r) };
+  }
+  rtCtxClose();
+  renderCalendar();
+  renderDetail();
+}
+function rtCtxSetReturn() {
+  const menu = document.getElementById('rtCtxMenu');
+  const dStr = menu && menu.dataset.date;
+  if (!dStr) return;
+  if (state.rtDepart && PARSE_DATE(dStr) <= PARSE_DATE(state.rtDepart.date)) {
+    alert('오는편은 가는편(' + state.rtDepart.date + ') 이후 날짜여야 합니다.');
+    return;
+  }
+  state.rtReturn = { date: dStr };
+  rtCtxClose();
+  renderCalendar();
+  renderDetail();
+}
+// 바깥 클릭 또는 ESC 로 메뉴 닫기
+document.addEventListener('click', e => {
+  if (!e.target.closest('.rt-ctx-menu')) rtCtxClose();
+});
 function renderDetail() {
   const host = document.getElementById('detailBody');
   const dateLbl = document.getElementById('detailDate');
