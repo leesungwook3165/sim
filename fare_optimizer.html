@@ -2114,9 +2114,11 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
         if (camRtTotal != null) {
           const camStyle = camRtSoldOut ? 'style="opacity:.6"' : '';
           const camFareSum = (depCv.price + cv.price);
-          const feeTotal = camFeesPerAdult(departDir()) + camFeesPerAdult(returnDir());
+          const feeDep = camFeesPerAdult(departDir());
+          const feeRet = camFeesPerAdult(returnDir());
+          const feeTotal = feeDep + feeRet;
           const camSubRt = state.settings.includeCamFees
-            ? `<div class="cam-sub" ${camStyle}>운임 ${WON_MAN(camFareSum)} + 부대 ${WON_MAN(feeTotal)}</div>`
+            ? `<div class="cam-sub" ${camStyle}>운임 ${WON_MAN(camFareSum)} + 부대 ${WON_MAN(feeTotal)} (가 ${WON_MAN(feeDep)} · 오 ${WON_MAN(feeRet)})</div>`
             : '';
           camRowRt = `<div class="cam-row" ${camStyle}>
                         <span class="lbl">왕복카</span>
