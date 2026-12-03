@@ -107,9 +107,21 @@
   .cal-wrap-inner { display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; }
   @media (max-width:800px) { .cal-wrap-inner { grid-template-columns:1fr; } }
 
-  /* 왕복 모드 선택 날짜 시각 보조 — 셀 .sel 에 depart/return 구분 색 */
-  .cell.sel.rt-depart { outline:2px solid var(--low); outline-offset:-2px; background:#0f2a1a; }
-  .cell.sel.rt-return { outline:2px solid var(--mid); outline-offset:-2px; background:#2a200f; }
+  /* 왕복 모드 선택 날짜 시각 — depart·return 끝점 outline + 사이 범위 배경 */
+  .cell.rt-range { background:rgba(46,204,113,0.11); }            /* 범위 내 모든 셀 : 연초록 틴트 */
+  .cell.rt-range.rt-edge-start { border-left:3px solid var(--low); }   /* depart 쪽 시작 */
+  .cell.rt-range.rt-edge-end   { border-right:3px solid var(--low); }  /* return 쪽 끝 */
+  .cell.sel.rt-depart {
+    outline:2px solid var(--low); outline-offset:-2px;
+    background:rgba(46,204,113,0.28);
+  }
+  .cell.sel.rt-return {
+    outline:2px solid var(--low); outline-offset:-2px;
+    background:rgba(46,204,113,0.28);
+  }
+  /* 요일 색 잃지 않도록 .d 는 그대로 유지 */
+  .cell.rt-range .d { color:#c8f0d9; }
+  .cell.sel.rt-depart .d, .cell.sel.rt-return .d { color:#fff; font-weight:700; }
 
   /* 캘린더 그리드 */
   .cal-wrap { display:flex; flex-direction:column; }
@@ -1440,9 +1452,18 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
     if (!inR) cell.classList.add('past');           // 범위 밖 — 진하게 희미
     else if (past && dat) cell.classList.add('historical'); // 과거 + 데이터 있음 — 회색톤, 팝업 비활성
     else if (past) cell.classList.add('past');       // 과거 + 데이터 없음 — 진하게 희미
-    // 선택 하이라이트 — 편도는 state.selected, 왕복은 rtDepart/rtReturn
+    // 선택 하이라이트 — 편도는 state.selected, 왕복은 rtDepart/rtReturn + 범위 배경
     const isRoundMode = state.settings.tripType === 'round';
     if (isRoundMode) {
+      const depD = state.rtDepart ? PARSE_DATE(state.rtDepart.date) : null;
+      const retD = state.rtReturn ? PARSE_DATE(state.rtReturn.date) : null;
+      // 방향 상관없이 depart~return 사이면 범위 배경 (양방향 캘린더 공통 기간 시각화)
+      if (depD && retD && dd >= depD && dd <= retD) {
+        cell.classList.add('rt-range');
+        if (dd.getTime() === depD.getTime()) cell.classList.add('rt-edge-start');
+        if (dd.getTime() === retD.getTime()) cell.classList.add('rt-edge-end');
+      }
+      // 끝점 : 가는편 탭의 depart 날짜 / 오는편 탭의 return 날짜만 .sel
       if (dir.key === 'out' && state.rtDepart && state.rtDepart.date === dStr) cell.classList.add('sel', 'rt-depart');
       if (dir.key === 'ret' && state.rtReturn && state.rtReturn.date === dStr) cell.classList.add('sel', 'rt-return');
     } else if (state.selected && state.selected.date === dStr && state.selected.dir === dir.key) {
