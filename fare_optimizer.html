@@ -73,6 +73,34 @@
   }
   .toolbar .class-pick .fee-chk input { accent-color:var(--accent); cursor:pointer; }
   .toolbar .class-pick .fee-chk:hover { color:var(--accent); }
+  /* 부대비용 상세 정보 버튼 + 팝오버 */
+  .toolbar .class-pick .fee-info-btn {
+    background:none; border:1px solid var(--border); color:var(--text2);
+    width:18px; height:18px; border-radius:50%; cursor:pointer; font-size:10px;
+    display:inline-flex; align-items:center; justify-content:center; padding:0; margin-left:2px;
+    font-family:inherit; line-height:1;
+  }
+  .toolbar .class-pick .fee-info-btn:hover { color:var(--accent); border-color:var(--accent); background:rgba(74,158,255,0.08); }
+  .fee-info-pop {
+    position:absolute; z-index:50; background:var(--bg3); border:1px solid var(--border);
+    border-radius:6px; padding:10px 12px; font-size:11px; color:var(--text);
+    box-shadow:0 6px 20px rgba(0,0,0,0.4); min-width:280px; margin-top:4px;
+  }
+  .fee-info-pop h4 { margin:0 0 6px; font-size:11.5px; color:var(--accent); }
+  .fee-info-pop table { border-collapse:collapse; width:100%; margin-bottom:6px; }
+  .fee-info-pop td { padding:2px 6px 2px 0; font-size:11px; }
+  .fee-info-pop td.lbl { color:var(--text3); }
+  .fee-info-pop td.val { color:var(--text); text-align:right; font-variant-numeric:tabular-nums; }
+  .fee-info-pop td.sum { color:var(--accent); font-weight:600; border-top:1px solid var(--border); }
+  .fee-info-pop .src {
+    font-size:10px; color:var(--text3); margin-top:4px; padding-top:6px; border-top:1px dashed var(--border);
+  }
+  .fee-info-pop .src .live { color:#5fc55f; font-weight:600; }
+  .fee-info-pop .src .fallback { color:#e0a050; font-weight:600; }
+  .fee-info-pop .state-dbg {
+    font-size:10px; color:var(--text3); margin-top:4px;
+  }
+  .fee-info-pop .state-dbg b { color:var(--text); }
 
   /* 조회 기간 피커 — 편도/왕복 공용 (내용만 바뀜) */
   .toolbar .trip-date-pick {
@@ -613,6 +641,8 @@
           <input type="checkbox" id="camFeeChk" onchange="setIncludeCamFees(this.checked)">
           <span>부대비용</span>
         </label>
+        <button type="button" class="fee-info-btn" id="camFeeInfoBtn" title="현재 적용 부대비용 상세 (성인 1인 기준)">ℹ</button>
+        <div class="fee-info-pop" id="camFeeInfoPop" style="display:none"></div>
       </div>
 
       <div class="class-pick" title="고속선 등급 — 데이터 소스 미연결 (향후 확장용)" style="opacity:.55">
@@ -1001,6 +1031,18 @@ function applySettingsToUI() {
   // 부대비용 체크박스 동기화 (default ON)
   const feeChk = document.getElementById('camFeeChk');
   if (feeChk) feeChk.checked = state.settings.includeCamFees !== false;
+  // 부대비용 상세 버튼 — 토글 클릭 + 외부 클릭 시 닫힘
+  const feeInfoBtn = document.getElementById('camFeeInfoBtn');
+  if (feeInfoBtn && !feeInfoBtn._bound) {
+    feeInfoBtn._bound = true;
+    feeInfoBtn.addEventListener('click', e => { e.stopPropagation(); toggleFeeInfoPop(); });
+    document.addEventListener('click', e => {
+      const pop = document.getElementById('camFeeInfoPop');
+      if (pop && pop.style.display !== 'none' && !pop.contains(e.target) && e.target !== feeInfoBtn) {
+        pop.style.display = 'none';
+      }
+    });
+  }
   // 편도/왕복 토글 하이라이트
   document.querySelectorAll('.trip-pick button[data-trip]').forEach(b => {
     b.classList.toggle('on', b.dataset.trip === state.settings.tripType);
@@ -1183,6 +1225,49 @@ function setIncludeCamFees(on) {
   saveSettings();
   renderCalendar();
   renderDetail();
+  renderFeeInfoPop();
+}
+
+// 부대비용 상세 팝오버 렌더 + 토글
+function renderFeeInfoPop() {
+  const pop = document.getElementById('camFeeInfoPop');
+  if (!pop || pop.style.display === 'none') return;    // 숨김 상태면 재렌더 skip
+  pop.innerHTML = _buildFeeInfoHTML();
+}
+function _buildFeeInfoHTML() {
+  const fees = _currentFees();
+  const isLive = !!(state.data && state.data.camFees);
+  const KRW = n => (n || 0).toLocaleString('ko-KR') + '원';
+  const sumOf = side => (side.deptax || 0) + (side.fuel || 0) + (side.fund || 0) + (side.term || 0);
+  const row = (lbl, ow, rt) => `<tr><td class="lbl">${lbl}</td><td class="val">${KRW(ow)}</td><td class="val">${KRW(rt)}</td></tr>`;
+  const srcBadge = isLive
+    ? '<span class="live">● LIVE</span> koreaferry /rs/idv/reservation 에서 실시간 수신'
+    : '<span class="fallback">● FALLBACK</span> Worker 미배포/수신 실패 — 2026-12-03 실측 하드코딩';
+  const feeState = state.settings.includeCamFees !== false;
+  const stateDbg = `설정값 <b>includeCamFees = ${state.settings.includeCamFees}</b> → 캘린더 반영 : <b>${feeState ? '합산 ON' : '합산 OFF'}</b>`;
+  return `
+    <h4>부대비용 상세 (성인 1인 기준)</h4>
+    <table>
+      <tr><td></td><td class="val" style="color:var(--text3)">편도 (ow)</td><td class="val" style="color:var(--text3)">왕복 반대편 (rt)</td></tr>
+      ${row('출국세 (deptax)',   fees.ow.deptax, fees.rt.deptax)}
+      ${row('유류할증 (fuel)',   fees.ow.fuel,   fees.rt.fuel)}
+      ${row('관광기금 (fund)',   fees.ow.fund,   fees.rt.fund)}
+      ${row('터미널 (term)',     fees.ow.term,   fees.rt.term)}
+      <tr><td class="lbl sum">합계</td><td class="val sum">${KRW(sumOf(fees.ow))}</td><td class="val sum">${KRW(sumOf(fees.rt))}</td></tr>
+    </table>
+    <div class="src">${srcBadge}</div>
+    <div class="state-dbg">${stateDbg}</div>
+  `;
+}
+function toggleFeeInfoPop() {
+  const pop = document.getElementById('camFeeInfoPop');
+  if (!pop) return;
+  if (pop.style.display === 'none') {
+    pop.innerHTML = _buildFeeInfoHTML();
+    pop.style.display = 'block';
+  } else {
+    pop.style.display = 'none';
+  }
 }
 
 // 출발지 전환 — 가는/오는 의미만 뒤바뀜. 데이터 fetch·날짜값은 그대로 유지.
