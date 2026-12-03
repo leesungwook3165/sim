@@ -183,14 +183,13 @@
   }
   .rt-ctx-menu button:hover { background:rgba(74,158,255,0.1); color:var(--accent); }
   .rt-ctx-menu button .dot { display:inline-block; width:8px; height:8px; border-radius:50%; }
+  .rt-ctx-menu button.rt-ctx-cancel {
+    color:var(--text3); border-top:1px solid var(--border); margin-top:4px; padding-top:7px;
+  }
   .rt-ctx-menu button.rt-ctx-clear {
-    border-top:1px solid var(--border); margin-top:4px; padding-top:7px;
     color:var(--red);
   }
   .rt-ctx-menu button.rt-ctx-clear:hover { background:rgba(231,76,60,0.12); color:var(--red); }
-  .rt-ctx-menu button.rt-ctx-cancel {
-    color:var(--text3);
-  }
 
   /* 왕복 모드 조합 총액 요약 바 — 캘린더 상단 상시 노출 */
   .rt-total-bar {
@@ -702,10 +701,10 @@
   <button class="rt-ctx-return" onclick="rtCtxSetReturn()">
     <span class="dot" style="background:var(--mid)"></span>오는편으로 설정
   </button>
+  <button class="rt-ctx-cancel" onclick="rtCtxClose()">취소</button>
   <button class="rt-ctx-clear" onclick="rtCtxClearAll()">
     <span class="dot" style="background:var(--red)"></span>전부 해제
   </button>
-  <button class="rt-ctx-cancel" onclick="rtCtxClose()">취소</button>
 </div>
 
 <!-- ======================= 공식 운임표 팝업 ======================= -->
