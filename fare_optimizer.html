@@ -1436,6 +1436,17 @@ async function serpApiFetch(dateStr, dir) {
 // ══════════════════════════════════════════════════════════════════
 // ── batch 호출 : 1 POST 세션 + N GET → JSON 배열. 서버사이드 HTML 파싱.
 // 응답 element : { date, ok, krw_min, sold_out, plans:[{plan_id,name,price,available,note}] }
+// 날짜 배열이 연속(Day+1 씩 증가)인지 검사 → range 압축 가능 여부
+function _isContiguousDates(dates) {
+  if (dates.length < 2) return false;
+  for (let i = 1; i < dates.length; i++) {
+    const prev = PARSE_DATE(dates[i - 1]);
+    const curr = PARSE_DATE(dates[i]);
+    if ((curr - prev) !== DAY_MS) return false;
+  }
+  return true;
+}
+
 async function camelliaBatchFetch(dirKey, dates) {
   const useLocal  = !CAMELLIA_PROXY;
   const useWorker = CAMELLIA_PROXY && CAMELLIA_PROXY.startsWith('https://');
@@ -1444,8 +1455,14 @@ async function camelliaBatchFetch(dirKey, dates) {
   else if (useWorker) base = new URL(CAMELLIA_PROXY.replace(/\/+$/, '') + '/camellia/batch');
   else return null;
   base.searchParams.set('dir', dirKey === 'ret' ? 'ret' : 'out');
-  base.searchParams.set('dates', dates.join(','));
-  base.searchParams.set('number', '5');     // 2등~5인화실/특등실까지 상태 정확 판정
+  base.searchParams.set('number', '5');
+  // 연속된 날짜면 from/to range (URL 간결) · 아니면 dates CSV
+  if (_isContiguousDates(dates)) {
+    base.searchParams.set('from', dates[0]);
+    base.searchParams.set('to',   dates[dates.length - 1]);
+  } else {
+    base.searchParams.set('dates', dates.join(','));
+  }
   const res = await fetch(base.toString());
   if (!res.ok) throw new Error('Camellia batch HTTP ' + res.status);
   return await res.json();

@@ -10,7 +10,8 @@ fare_optimizer.html 전용 로컬 프록시 서버 — CORS 우회용.
     /<file>                  → 정적 파일 그대로 (SimpleHTTPRequestHandler 상속)
     /serpapi?...             → https://serpapi.com/search.json 으로 투명 프록시
     /camellia?...            → koreaferry.co.kr 세션 호출 대행 (단건, HTML 반환)
-    /camellia/batch?dir=out|ret&dates=YYYY-MM-DD,...
+    /camellia/batch?dir=out|ret&dates=YYYY-MM-DD,... (CSV)
+    /camellia/batch?dir=out|ret&from=YYYY-MM-DD&to=YYYY-MM-DD (range)
                              → 1 POST 세션 + N GET → JSON 배열 (파싱 서버사이드)
 
 의존성: Python 표준 라이브러리만 — pip install 없음.
@@ -22,10 +23,24 @@ import os
 import re
 import sys
 import http.cookiejar
+from datetime import datetime, timedelta
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, urlencode
 from urllib.request import Request, urlopen, build_opener, HTTPCookieProcessor
 from urllib.error import HTTPError, URLError
+
+
+def _expand_range(from_s, to_s, max_days=120):
+    """from~to 양끝 포함 날짜 CSV 확장. 유효성 검증."""
+    try:
+        d1 = datetime.strptime(from_s, '%Y-%m-%d').date()
+        d2 = datetime.strptime(to_s,   '%Y-%m-%d').date()
+    except Exception:
+        return []
+    if d2 < d1:
+        return []
+    span = min(max_days, (d2 - d1).days + 1)
+    return [(d1 + timedelta(days=i)).strftime('%Y-%m-%d') for i in range(span)]
 
 
 SERPAPI_BASE = 'https://serpapi.com/search.json'
@@ -252,6 +267,9 @@ class ProxyHandler(SimpleHTTPRequestHandler):
             qs = parse_qs(parsed.query)
             dir_key = (qs.get('dir', [''])[0]) == 'ret' and 'ret' or 'out'
             dates = [d.strip() for d in (qs.get('dates', [''])[0]).split(',') if d.strip()]
+            # dates CSV 없으면 from/to range 로 확장
+            if not dates and qs.get('from') and qs.get('to'):
+                dates = _expand_range(qs.get('from', [''])[0], qs.get('to', [''])[0])
             try:
                 number = int(qs.get('number', ['5'])[0]) or 5
             except Exception:

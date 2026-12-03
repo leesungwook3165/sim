@@ -5,9 +5,12 @@
 //  라우트:
 //    GET /camellia?...                → 단건 (하위 호환). HTML 반환.
 //    GET /camellia/batch?dir=out|ret&dates=YYYY-MM-DD,YYYY-MM-DD,...
+//    GET /camellia/batch?dir=out|ret&from=YYYY-MM-DD&to=YYYY-MM-DD
 //                                     → 1 POST 세션 + N GET 으로 N개 날짜
 //                                       가격 수집, 서버사이드 HTML 파싱,
 //                                       JSON 배열 반환.
+//                                       dates (CSV) 또는 from+to range 중
+//                                       하나 — 둘 다 오면 dates 우선.
 //    그 외                             → 404
 //
 //  환경변수:
@@ -174,14 +177,33 @@ async function handleCamelliaSingle(request, cors) {
 }
 
 // ── /camellia/batch : 1 POST + N GET → JSON 배열 ────────────────────────────
+function _expandRange(from, to) {
+  // from~to (양끝 포함) 일자 배열 생성. 유효성 검증.
+  const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const d1 = parse(from), d2 = parse(to);
+  if (isNaN(d1.getTime()) || isNaN(d2.getTime()) || d2 < d1) return [];
+  const MAX_DAYS = 120;    // 안전 상한
+  const days = Math.min(MAX_DAYS, Math.floor((d2 - d1) / 86400000) + 1);
+  const out = [];
+  for (let i = 0; i < days; i++) {
+    const t = new Date(d1.getTime() + i * 86400000);
+    const y = t.getFullYear(), m = String(t.getMonth() + 1).padStart(2, '0'), dd = String(t.getDate()).padStart(2, '0');
+    out.push(`${y}-${m}-${dd}`);
+  }
+  return out;
+}
+
 async function handleCamelliaBatch(request, cors) {
   const q = new URL(request.url).searchParams;
   const dirKey = q.get('dir') === 'ret' ? 'ret' : 'out';
-  const datesParam = q.get('dates') || '';
-  const dates = datesParam.split(',').map(s => s.trim()).filter(Boolean);
-  const number = parseInt(q.get('number') || '5', 10) || 5;    // batch 기본 5 (선사 모니터링용)
+  // dates CSV 우선, 없으면 from/to range 로 확장
+  let dates = (q.get('dates') || '').split(',').map(s => s.trim()).filter(Boolean);
+  if (!dates.length && q.get('from') && q.get('to')) {
+    dates = _expandRange(q.get('from'), q.get('to'));
+  }
+  const number = parseInt(q.get('number') || '5', 10) || 5;
   if (!dates.length) {
-    return new Response(JSON.stringify({ error: 'dates query required (CSV)' }), {
+    return new Response(JSON.stringify({ error: 'dates=CSV 또는 from=YYYY-MM-DD&to=YYYY-MM-DD 필요' }), {
       status: 400, headers: { ...cors, 'Content-Type': 'application/json' },
     });
   }
