@@ -66,6 +66,13 @@
   .toolbar .class-pick select:hover:not(:disabled) { background:var(--bg4); color:var(--accent); }
   .toolbar .class-pick select:disabled { cursor:not-allowed; color:var(--text3); }
   .toolbar .class-pick select:focus { outline:none; border-color:var(--accent); }
+  /* 카멜리아 부대비용 체크박스 */
+  .toolbar .class-pick .fee-chk {
+    display:inline-flex; align-items:center; gap:4px; padding:0 10px 0 8px;
+    border-left:1px solid var(--border); cursor:pointer; font-size:11px; color:var(--text2);
+  }
+  .toolbar .class-pick .fee-chk input { accent-color:var(--accent); cursor:pointer; }
+  .toolbar .class-pick .fee-chk:hover { color:var(--accent); }
 
   /* 조회 기간 피커 — 편도/왕복 공용 (내용만 바뀜) */
   .toolbar .trip-date-pick {
@@ -497,6 +504,10 @@
         <select id="camClassSel" onchange="setCamClass(this.value)">
           <!-- JS 로 options 생성 -->
         </select>
+        <label class="fee-chk" title="출국세·유류할증·관광기금·터미널이용료 (성인 1인) 합산. ow +21,000원·rt +45,710원">
+          <input type="checkbox" id="camFeeChk" onchange="setIncludeCamFees(this.checked)">
+          <span>부대비용</span>
+        </label>
       </div>
 
       <div class="class-pick" title="고속선 등급 — 데이터 소스 미연결 (향후 확장용)" style="opacity:.55">
@@ -793,6 +804,7 @@ function loadSettings() {
     tripType:'oneway', stayNights:2,            // 'oneway' | 'round', 체류일
     originSide:'PUS',                           // 왕복 출발지 'PUS' | 'FUK' (가는편 시작점)
     camClass:'2등일반실',                        // 카멜리아 등급 (셀 표시용). 기본 가장 낮은 등급.
+    includeCamFees:false,                       // 카멜리아 가격에 부대비용 (유류·출국세·터미널) 합산 여부
   };
   try { return Object.assign(defaults, JSON.parse(localStorage.getItem('fareOptSettings') || '{}')); }
   catch(_) { return defaults; }
@@ -850,6 +862,9 @@ function applySettingsToUI() {
     }
     camSel.value = state.settings.camClass || '2등일반실';
   }
+  // 부대비용 체크박스 동기화
+  const feeChk = document.getElementById('camFeeChk');
+  if (feeChk) feeChk.checked = !!state.settings.includeCamFees;
   // 편도/왕복 토글 하이라이트
   document.querySelectorAll('.trip-pick button[data-trip]').forEach(b => {
     b.classList.toggle('on', b.dataset.trip === state.settings.tripType);
@@ -1007,6 +1022,13 @@ function setCamClass(key) {
   const valid = CAM_CLASS_OPTIONS.some(o => o.key === key);
   if (!valid) return;
   state.settings.camClass = key;
+  saveSettings();
+  renderCalendar();
+  renderDetail();
+}
+// 부대비용 포함 토글
+function setIncludeCamFees(on) {
+  state.settings.includeCamFees = !!on;
   saveSettings();
   renderCalendar();
   renderDetail();
@@ -1480,6 +1502,26 @@ async function camelliaBatchFetch(dirKey, dates) {
 
 // Camellia 등급 분류 — plan-name 매칭 패턴 (실속할인Ⅰ/Ⅱ/Ⅲ 전부 포함).
 // 낮은 등급 → 높은 등급 순서.
+// 카멜리아 부대비용 — 공식 예약 시 운임 외 추가 지불 (성인 1인 기준 KRW).
+// 출처 : koreaferry.co.kr 플랜 카트 페이지의 cost = {ow, rt} JS 객체. 유류할증료는
+// 월별, 나머지(출국세·관광기금·터미널이용료) 는 분기 이상 변동. 값이 바뀌면 여기만 수정.
+//   업데이트 : 2026-12-03 (사용자 실측 값)
+//   ow = 출발편 (PUS→FUK), rt = 리턴편 (FUK→PUS).
+const CAM_FEES = {
+  ow: { deptax: 6000,  fuel: 14000, fund: 1000, term: 0,    term_c: 0    },  // 21,000 성인
+  rt: { deptax: 27990, fuel: 13060, fund: 0,    term: 4660, term_c: 2330 },  // 45,710 성인
+  updated_at: '2026-12-03',
+};
+function camFeesPerAdult(dirKey) {
+  const side = dirKey === 'ret' ? CAM_FEES.rt : CAM_FEES.ow;
+  return (side.deptax || 0) + (side.fuel || 0) + (side.fund || 0) + (side.term || 0);
+}
+// 토글 ON 이면 운임 + 부대비용. OFF 면 운임 그대로.
+function camFullPrice(price, dirKey) {
+  if (!price) return price;
+  return state.settings.includeCamFees ? price + camFeesPerAdult(dirKey) : price;
+}
+
 const CAM_CLASS_OPTIONS = [
   { key:'2등일반실',    label:'2등 일반실',    pat: /2\s*등\s*일반실/ },
   { key:'2등침대실',    label:'2등 침대실',    pat: /2\s*등\s*침대실/ },
@@ -1705,7 +1747,7 @@ function _buildRtTotalBar() {
   const cam1 = camView(state.data[departCamBucket()] && state.data[departCamBucket()][dStr1]);
   const cam2 = camView(state.data[returnCamBucket()] && state.data[returnCamBucket()][dStr2]);
   const airTotal = (d1 && d2) ? (basePrice(d1) + basePrice(d2)) : null;
-  const camTotal = (cam1 && cam2) ? (cam1.price + cam2.price) : null;
+  const camTotal = (cam1 && cam2) ? (camFullPrice(cam1.price, departDir()) + camFullPrice(cam2.price, returnDir())) : null;
   const recTotal = (d1 && d2) ? ((d1.ferryRec || 0) + (d2.ferryRec || 0)) : null;
 
   const dd1 = PARSE_DATE(dStr1), dd2 = PARSE_DATE(dStr2);
@@ -1895,7 +1937,7 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
         const airRtTotal = (depBp && bp) ? (depBp + bp) : null;
         const depCamRaw = state.data[departCamBucket()] && state.data[departCamBucket()][state.rtDepart.date];
         const depCv = camPriceForClass(depCamRaw, state.settings.camClass);
-        const camRtTotal = (depCv && cv) ? (depCv.price + cv.price) : null;
+        const camRtTotal = (depCv && cv) ? (camFullPrice(depCv.price, departDir()) + camFullPrice(cv.price, dir.key)) : null;
         const camRtSoldOut = (depCv && cv && (depCv.soldOut || cv.soldOut));
         let camRowRt = '';
         if (camRtTotal != null) {
@@ -1919,7 +1961,7 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
           const camStyle = cv.soldOut ? 'style="opacity:.6"' : '';
           camRow = `<div class="cam-row" ${camStyle}>
                       <span class="lbl">카멜리아</span>
-                      <span class="val">${WON_MAN(cv.price)}</span>
+                      <span class="val">${WON_MAN(camFullPrice(cv.price, dir.key))}</span>
                       <span class="k">${abbrUnit()}${cv.soldOut ? ' 매진' : ''}</span>
                     </div>`;
         }
@@ -2017,7 +2059,7 @@ function renderDetail() {
     const basisKo = { min:'최저', avg:'평균', max:'최고' }[s.basis];
     const cam1 = camView(state.data[departCamBucket()] && state.data[departCamBucket()][dStr1]);
     const cam2 = camView(state.data[returnCamBucket()] && state.data[returnCamBucket()][dStr2]);
-    const camTotal = (cam1 && cam2) ? (cam1.price + cam2.price) : null;
+    const camTotal = (cam1 && cam2) ? (camFullPrice(cam1.price, departDir()) + camFullPrice(cam2.price, returnDir())) : null;
     host.innerHTML = `
       <div class="kv"><span class="k">가는편 (${dd1.getMonth()+1}.${dd1.getDate()})</span>
                       <span class="v">${WON(bp1)}</span></div>
@@ -2212,11 +2254,14 @@ function populateModal(dStr, dirKey) {
       : (state.rtDepart && state.rtDepart.date);
     const otherCam = (isRoundMode && otherDate && state.data[otherBucket])
       ? camView(state.data[otherBucket][otherDate]) : null;
-    const rtTotal = otherCam ? (cv.price + otherCam.price) : null;
+    const cvFull = camFullPrice(cv.price, dirKey);
+    const otherDirForFee = isClickDepart ? returnDir() : departDir();
+    const otherCamFull = otherCam ? camFullPrice(otherCam.price, otherDirForFee) : null;
+    const rtTotal = otherCamFull != null ? (cvFull + otherCamFull) : null;
 
     // 항공 대비 비교 — 왕복이면 양방향 합산 vs 왕복 Camellia 합산
     const airRefOne = basePrice(d);
-    let airRef = airRefOne, camRef = cv.price;
+    let airRef = airRefOne, camRef = cvFull;
     if (isRoundMode && otherCam) {
       const otherAirDay = state.data[otherDirK] && otherDate ? state.data[otherDirK][otherDate] : null;
       const otherAirBp = otherAirDay ? basePrice(otherAirDay) : 0;
@@ -2233,12 +2278,13 @@ function populateModal(dStr, dirKey) {
     const phys = dirKey === 'ret' ? 'FUK→PUS' : 'PUS→FUK';
     const roleTag = isRoundMode ? (isClickDepart ? '가는편 · ' : '오는편 · ') : '';
     const dirSfx = ` · ${roleTag}${phys}`;
+    const feeSfx = state.settings.includeCamFees ? ' (부대비용 포함)' : '';
     const headPrice = (isRoundMode && rtTotal)
-      ? `${rtTotal.toLocaleString('ko-KR')}<span class="u">원 왕복합산</span>`
-      : `${cv.price.toLocaleString('ko-KR')}<span class="u">원 ${cv.soldOut ? '(전 등급 매진)' : '최저'}</span>`;
-    // depart 가격 / return 가격 — isClickDepart 기준
-    const departPrice = isClickDepart ? cv.price : (otherCam ? otherCam.price : 0);
-    const returnPrice = isClickDepart ? (otherCam ? otherCam.price : 0) : cv.price;
+      ? `${rtTotal.toLocaleString('ko-KR')}<span class="u">원 왕복합산${feeSfx}</span>`
+      : `${cvFull.toLocaleString('ko-KR')}<span class="u">원 ${cv.soldOut ? '(전 등급 매진)' : '최저'}${feeSfx}</span>`;
+    // depart 가격 / return 가격 — isClickDepart 기준 (부대비용 포함 반영)
+    const departPrice = isClickDepart ? cvFull : (otherCamFull != null ? otherCamFull : 0);
+    const returnPrice = isClickDepart ? (otherCamFull != null ? otherCamFull : 0) : cvFull;
     const rtSubline = (isRoundMode && otherCam)
       ? `<div class="cam-rt-sub">가는 <b>${departPrice.toLocaleString('ko-KR')}</b>원 + 오는 <b>${returnPrice.toLocaleString('ko-KR')}</b>원 · 카멜리아는 왕복 번들 할인 없음 (편도×2)</div>`
       : '';
