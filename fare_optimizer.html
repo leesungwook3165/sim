@@ -325,13 +325,19 @@
   .cam-ref-iframe {
     flex:1; border:0; width:100%; background:#fff;
   }
-  .cam-box .cam-grid { display:grid; grid-template-columns:1fr 90px 80px; gap:6px 10px; font-size:11.5px; }
+  .cam-box .cam-grid { display:grid; grid-template-columns:1fr auto; gap:5px 12px; font-size:11.5px; align-items:baseline; }
   .cam-box .cam-grid .row { display:contents; }
   .cam-box .cam-grid .nm { color:var(--text); }
   .cam-box .cam-grid .pr { text-align:right; color:#fff; font-weight:600; font-variant-numeric:tabular-nums; }
-  .cam-box .cam-grid .pr.na { color:var(--text3); font-weight:400; text-decoration:line-through; }
-  .cam-box .cam-grid .st { color:var(--accent2); font-size:10.5px; text-align:right; }
-  .cam-box .cam-grid .st.na { color:var(--text3); }
+  .cam-box .cam-grid .pr.na { color:var(--text3); font-weight:400; }
+  .cam-box .cam-grid .pr.na .val { text-decoration:line-through; }
+  .cam-box .cam-grid .pr .tag {
+    display:inline-block; margin-left:6px; padding:1px 7px; border-radius:9px;
+    font-size:9.5px; font-weight:600; letter-spacing:.2px; vertical-align:1px;
+  }
+  .cam-box .cam-grid .pr .tag.ok   { background:rgba(46,204,113,0.18); color:var(--accent2); }
+  .cam-box .cam-grid .pr .tag.so   { background:rgba(231,76,60,0.18);  color:#f1958d; }     /* 매진 */
+  .cam-box .cam-grid .pr .tag.pax  { background:rgba(90,123,163,0.2);  color:var(--text2); } /* 인원부족 */
   .cam-box .delta { margin-top:8px; font-size:10.5px; color:var(--text2); padding-top:8px;
                     border-top:1px dashed rgba(196,165,114,0.2); }
   .cam-box .delta b { color:#e0c89a; }
@@ -1317,6 +1323,33 @@ async function camelliaBatchFetch(dirKey, dates) {
 //   서버(워커/proxy_server.py) 가 HTML 파싱까지 수행하고 JSON 으로 반환하므로
 //   클라이언트는 DOMParser 쓸 일 없음.
 
+// 등급별 상태 분류 : note 텍스트로 'ok' / 'so' (매진) / 'pax' (인원부족) 구분
+function camPlanStatus(p) {
+  if (p.available) return { cls: 'ok',  lbl: '가능' };
+  const note = p.note || '';
+  if (/매진/.test(note))                     return { cls: 'so',  lbl: '매진' };
+  if (/인원|예약\s*하실\s*수\s*없/.test(note)) return { cls: 'pax', lbl: '인원↔' };
+  return { cls: 'so', lbl: '불가' };
+}
+// cam.plans → cam-grid 로우 HTML. 2열 구조 : 등급명 · 가격(+상태 뱃지).
+function renderCamPlanRows(plans) {
+  if (!plans || !plans.length) {
+    return '<div class="empty-hint" style="grid-column:1/-1">등급 데이터 없음</div>';
+  }
+  return plans.map(p => {
+    const st = camPlanStatus(p);
+    const priceTxt = p.price ? p.price.toLocaleString('ko-KR') + '원' : '—';
+    return `
+      <div class="row">
+        <div class="nm">${p.name || '—'}</div>
+        <div class="pr ${p.available ? '' : 'na'}">
+          <span class="val">${priceTxt}</span>
+          <span class="tag ${st.cls}">${st.lbl}</span>
+        </div>
+      </div>`;
+  }).join('');
+}
+
 // 표시용 가격 — 예약 가능 최저가 우선, 전 등급 매진이면 게시된 최저 운임 + soldOut.
 // batch 결과 : { krw_min, soldOut (bool), plans } — soldOut 플래그가 명시적으로 세팅됨.
 // legacy 단건 결과 : { krw_min, plans } — soldOut 는 plans 로부터 유도.
@@ -1753,12 +1786,6 @@ function populateModal(dStr, dirKey) {
     if (cvOnly) {
       document.getElementById('modalSub').innerHTML =
         `<span style="color:var(--warn)">항공 데이터 없음 (SerpApi 쿼터 소진 등)</span>`;
-      const planRows = (camOnly.plans || []).map(p => `
-        <div class="row">
-          <div class="nm">${p.name || '—'}</div>
-          <div class="pr ${p.available ? '' : 'na'}">${p.price ? p.price.toLocaleString('ko-KR') + '원' : '—'}</div>
-          <div class="st ${p.available ? '' : 'na'}">${p.available ? '예약 가능' : (p.note || '예약 불가')}</div>
-        </div>`).join('');
       const dirSfx = dirKey === 'ret' ? ' · 오는편 FUK→PUS' : ' · 가는편 PUS→FUK';
       body.innerHTML = `
         <div class="cam-box">
@@ -1769,7 +1796,7 @@ function populateModal(dStr, dirKey) {
             <span class="min">${cvOnly.price.toLocaleString('ko-KR')}<span class="u">원 ${cvOnly.soldOut ? '(전 등급 매진)' : '최저'}</span></span>
           </div>
           <div class="cam-grid">
-            ${planRows || '<div class="empty-hint" style="grid-column:1/-1">등급 데이터 없음</div>'}
+            ${renderCamPlanRows(camOnly.plans)}
           </div>
         </div>`;
       return;
@@ -1830,12 +1857,7 @@ function populateModal(dStr, dirKey) {
   let camSection = '';
   const cv = camView(cam);
   if (cv) {
-    const planRows = (cam.plans || []).map(p => `
-      <div class="row">
-        <div class="nm">${p.name || '—'}</div>
-        <div class="pr ${p.available ? '' : 'na'}">${p.price ? p.price.toLocaleString('ko-KR') + '원' : '—'}</div>
-        <div class="st ${p.available ? '' : 'na'}">${p.available ? '예약 가능' : (p.note || '예약 불가')}</div>
-      </div>`).join('');
+    const planRows = renderCamPlanRows(cam.plans);
     const airRef = basePrice(d);    // 해당 방향 편도가
     const diff = airRef - cv.price;
     const diffPct = airRef > 0 ? (diff / airRef * 100) : 0;
@@ -1852,7 +1874,7 @@ function populateModal(dStr, dirKey) {
           <span class="min">${cv.price.toLocaleString('ko-KR')}<span class="u">원 ${cv.soldOut ? '(전 등급 매진)' : '최저'}</span></span>
         </div>
         <div class="cam-grid">
-          ${planRows || '<div class="empty-hint" style="grid-column:1/-1">등급 데이터 없음</div>'}
+          ${planRows}
         </div>
         <div class="delta">항공 ${ ({min:'최저', avg:'평균', max:'최고'})[state.settings.basis] }가 대비 ${diffTxt}</div>
       </div>`;
