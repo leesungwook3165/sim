@@ -159,6 +159,12 @@
   .rt-total-bar .delta.cheap { background:rgba(46,204,113,0.16); color:var(--accent2); }
   .rt-total-bar .delta.exp   { background:rgba(231,76,60,0.16);  color:#f1958d; }
 
+  /* 왕복 합산 뷰 셀 — depart 확정 후 오는편 탭에서 각 셀을 왕복 총액으로 전환 */
+  .cell.rt-sum-view { background:rgba(74,158,255,0.06); }
+  .cell.rt-sum-view .air-row .lbl { color:var(--accent); font-weight:700; }
+  .cell.rt-sum-view .air-row .val { color:#fff; }
+  .cell.rt-sum-view .cam-row .lbl { color:#c4a572; font-weight:700; }
+
   /* 왕복 모드 선택 날짜 시각 — depart·return 끝점 outline + 사이 범위 배경 */
   .cell.rt-range { background:rgba(46,204,113,0.11); }            /* 범위 내 모든 셀 : 연초록 틴트 */
   .cell.rt-range.rt-edge-start { border-left:3px solid var(--low); }   /* depart 쪽 시작 */
@@ -1878,22 +1884,52 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
       const camBucketName = dir.key === 'ret' ? 'camellia_ret' : 'camellia';
       const cam = (state.settings.currency === 'KRW' && state.data[camBucketName])
                     ? state.data[camBucketName][dStr] : null;
-      let camRow = '';
       const cv = camPriceForClass(cam, state.settings.camClass);
-      if (cv) {
-        const camStyle = cv.soldOut ? 'style="opacity:.6"' : '';
-        camRow = `<div class="cam-row" ${camStyle}>
-                    <span class="lbl">카멜리아</span>
-                    <span class="val">${WON_MAN(cv.price)}</span>
-                    <span class="k">${abbrUnit()}${cv.soldOut ? ' 매진' : ''}</span>
-                  </div>`;
+
+      // ── 왕복 "진행형" 뷰 : 오는편 탭 + depart 확정 시 → 각 셀을 왕복 총액으로 전환 ──
+      const inRtReturnView = isRoundMode && dir.key === returnDir() && state.rtDepart &&
+                              PARSE_DATE(dStr) >= PARSE_DATE(state.rtDepart.date);
+      if (inRtReturnView) {
+        const depData = state.data[departDir()] && state.data[departDir()][state.rtDepart.date];
+        const depBp = depData ? basePrice(depData) : null;
+        const airRtTotal = (depBp && bp) ? (depBp + bp) : null;
+        const depCamRaw = state.data[departCamBucket()] && state.data[departCamBucket()][state.rtDepart.date];
+        const depCv = camPriceForClass(depCamRaw, state.settings.camClass);
+        const camRtTotal = (depCv && cv) ? (depCv.price + cv.price) : null;
+        const camRtSoldOut = (depCv && cv && (depCv.soldOut || cv.soldOut));
+        let camRowRt = '';
+        if (camRtTotal != null) {
+          const camStyle = camRtSoldOut ? 'style="opacity:.6"' : '';
+          camRowRt = `<div class="cam-row" ${camStyle}>
+                        <span class="lbl">왕복카</span>
+                        <span class="val">${WON_MAN(camRtTotal)}</span>
+                        <span class="k">${abbrUnit()}${camRtSoldOut ? ' 매진' : ''}</span>
+                      </div>`;
+        }
+        cell.classList.add('rt-sum-view');
+        cell.innerHTML =
+          `<div class="d${dowCls}" ${interpStyle}>${d}${todayDot}${interp}<span class="lv ${dat.level}"></span></div>
+           <div class="air-row" ${interpStyle}><span class="lbl">왕복항</span><span class="val">${airRtTotal != null ? WON_MAN(airRtTotal) : '—'}${abbrUnit()}</span></div>
+           ${camRowRt}
+           <div class="ferry" ${interpStyle}><span class="lbl">추천</span><span class="val">${WON_MAN((depData && depData.ferryRec || 0) + (dat.ferryRec || 0))}</span><span class="k">${abbrUnit()}</span></div>`;
+      } else {
+        // 편도 또는 왕복 가는편 — 기존 편도 가격 표시
+        let camRow = '';
+        if (cv) {
+          const camStyle = cv.soldOut ? 'style="opacity:.6"' : '';
+          camRow = `<div class="cam-row" ${camStyle}>
+                      <span class="lbl">카멜리아</span>
+                      <span class="val">${WON_MAN(cv.price)}</span>
+                      <span class="k">${abbrUnit()}${cv.soldOut ? ' 매진' : ''}</span>
+                    </div>`;
+        }
+        cell.innerHTML =
+          `<div class="d${dowCls}" ${interpStyle}>${d}${todayDot}${interp}<span class="lv ${dat.level}"></span></div>
+           <div class="air-row" ${interpStyle}><span class="lbl">항공</span><span class="val">${WON_MAN(bp)}${abbrUnit()}</span></div>
+           ${camRow}
+           <div class="ferry" ${interpStyle}><span class="lbl">추천</span><span class="val">${WON_MAN(dat.ferryRec)}</span><span class="k">${abbrUnit()}</span></div>
+           ${flightsCnt ? `<div class="cnt" ${interpStyle}>${flightsCnt}편</div>` : ''}`;
       }
-      cell.innerHTML =
-        `<div class="d${dowCls}" ${interpStyle}>${d}${todayDot}${interp}<span class="lv ${dat.level}"></span></div>
-         <div class="air-row" ${interpStyle}><span class="lbl">항공</span><span class="val">${WON_MAN(bp)}${abbrUnit()}</span></div>
-         ${camRow}
-         <div class="ferry" ${interpStyle}><span class="lbl">추천</span><span class="val">${WON_MAN(dat.ferryRec)}</span><span class="k">${abbrUnit()}</span></div>
-         ${flightsCnt ? `<div class="cnt" ${interpStyle}>${flightsCnt}편</div>` : ''}`;
     } else if (inR && !past) {
       // SerpApi 데이터 없음 — Camellia 라도 있으면 그걸로 셀 구성
       const camBucketName2 = dir.key === 'ret' ? 'camellia_ret' : 'camellia';
@@ -1930,18 +1966,22 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
 function selectDate(dStr, dirKey) {
   const isRound = state.settings.tripType === 'round';
   if (isRound) {
-    // 왕복 : 클릭한 물리방향 = 가는편(departDir)이면 rtDepart, 반대면 rtReturn 로 세팅
     if (dirKey === departDir()) {
+      // 가는편 클릭 → depart 세팅 + 자동 오는편 탭 전환 (모달 억제, 바로 return 고르도록 유도)
       state.rtDepart = { date: dStr };
+      // return 이 아예 없거나 depart 이하면 임시로 depart+2일 로만 세팅 (사용자가 오는편 탭에서 다시 선택)
       if (!state.rtReturn || PARSE_DATE(state.rtReturn.date) <= PARSE_DATE(dStr)) {
         const retD = new Date(PARSE_DATE(dStr).getTime() + 2 * DAY_MS);
         state.rtReturn = { date: FMT_DATE(retD) };
       }
-    } else {
-      // 오는편 클릭 : depart 이전이면 무시
-      if (state.rtDepart && PARSE_DATE(dStr) <= PARSE_DATE(state.rtDepart.date)) return;
-      state.rtReturn = { date: dStr };
+      state.activeDir = returnDir();     // 자동 탭 전환
+      renderCalendar();
+      renderDetail();
+      return;                             // 모달 안 열음
     }
+    // 오는편 클릭 → depart 이전이면 무시, 아니면 return 확정 + 모달 open
+    if (state.rtDepart && PARSE_DATE(dStr) <= PARSE_DATE(state.rtDepart.date)) return;
+    state.rtReturn = { date: dStr };
     renderCalendar();
     renderDetail();
     openModal(dStr, dirKey);
