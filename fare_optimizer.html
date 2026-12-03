@@ -929,8 +929,15 @@ function loadSettings() {
     camClass:'2등일반실',                        // 카멜리아 등급 (셀 표시용). 기본 가장 낮은 등급.
     includeCamFees:true,                        // 카멜리아 가격에 부대비용 (유류·출국세·터미널) 합산 (default ON)
   };
-  try { return Object.assign(defaults, JSON.parse(localStorage.getItem('fareOptSettings') || '{}')); }
-  catch(_) { return defaults; }
+  let s;
+  try { s = Object.assign(defaults, JSON.parse(localStorage.getItem('fareOptSettings') || '{}')); }
+  catch(_) { s = defaults; }
+  // 레거시 저장값 정규화 — 로드 즉시 교정
+  const validCamClass = typeof CAM_CLASS_OPTIONS !== 'undefined'
+    && CAM_CLASS_OPTIONS.some(o => o.key === s.camClass);
+  if (typeof CAM_CLASS_OPTIONS !== 'undefined' && !validCamClass) s.camClass = '2등일반실';
+  if (typeof s.includeCamFees !== 'boolean') s.includeCamFees = true;
+  return s;
 }
 // 왕복 가는편·오는편이 어느 물리 방향(out=PUS→FUK, ret=FUK→PUS)에 매핑되는지
 function departDir() { return state.settings.originSide === 'FUK' ? 'ret' : 'out'; }
@@ -2824,6 +2831,14 @@ function renderQuotaUI() {
 // ══════════════════════════════════════════════════════════════════
 //  초기화
 // ══════════════════════════════════════════════════════════════════
+// 레거시 settings (CAM_CLASS_OPTIONS 선언 전 loadSettings 호출돼 정규화 못 된 경우) 재검증
+if (!CAM_CLASS_OPTIONS.some(o => o.key === state.settings.camClass)) {
+  state.settings.camClass = '2등일반실';
+}
+if (typeof state.settings.includeCamFees !== 'boolean') {
+  state.settings.includeCamFees = true;
+}
+saveSettings();     // 정규화 결과 즉시 persist
 applySettingsToUI();
 renderKeyState();
 renderQuotaUI();
