@@ -560,11 +560,15 @@
         <button data-tc="4" onclick="setClass(4)">퍼스트</button>
       </div>
 
-      <div class="class-pick cam-class-pick" title="카멜리아 등급 — 캘린더 셀에 이 등급 가격 표시 (실속Ⅰ/Ⅱ 통합 중 최저). 부대비용 자동 포함.">
+      <div class="class-pick cam-class-pick" title="카멜리아 등급 — 캘린더 셀에 이 등급 가격 표시 (실속Ⅰ/Ⅱ 통합 중 최저)">
         <span class="lbl">카멜리아:</span>
         <select id="camClassSel" onchange="setCamClass(this.value)">
           <!-- JS 로 options 생성 -->
         </select>
+        <label class="fee-chk" title="출국세·유류할증·관광기금·터미널이용료 (성인 1인) 합산. 기본 ON — 해제하면 운임만 표시">
+          <input type="checkbox" id="camFeeChk" onchange="setIncludeCamFees(this.checked)">
+          <span>부대비용</span>
+        </label>
       </div>
 
       <div class="class-pick" title="고속선 등급 — 데이터 소스 미연결 (향후 확장용)" style="opacity:.55">
@@ -879,6 +883,7 @@ function loadSettings() {
     tripType:'oneway', stayNights:2,            // 'oneway' | 'round', 체류일
     originSide:'PUS',                           // 왕복 출발지 'PUS' | 'FUK' (가는편 시작점)
     camClass:'2등일반실',                        // 카멜리아 등급 (셀 표시용). 기본 가장 낮은 등급.
+    includeCamFees:true,                        // 카멜리아 가격에 부대비용 (유류·출국세·터미널) 합산 (default ON)
   };
   try { return Object.assign(defaults, JSON.parse(localStorage.getItem('fareOptSettings') || '{}')); }
   catch(_) { return defaults; }
@@ -936,6 +941,9 @@ function applySettingsToUI() {
     }
     camSel.value = state.settings.camClass || '2등일반실';
   }
+  // 부대비용 체크박스 동기화 (default ON)
+  const feeChk = document.getElementById('camFeeChk');
+  if (feeChk) feeChk.checked = state.settings.includeCamFees !== false;
   // 편도/왕복 토글 하이라이트
   document.querySelectorAll('.trip-pick button[data-trip]').forEach(b => {
     b.classList.toggle('on', b.dataset.trip === state.settings.tripType);
@@ -1093,6 +1101,13 @@ function setCamClass(key) {
   const valid = CAM_CLASS_OPTIONS.some(o => o.key === key);
   if (!valid) return;
   state.settings.camClass = key;
+  saveSettings();
+  renderCalendar();
+  renderDetail();
+}
+// 부대비용 포함 토글 (default ON) — OFF 로 바꾸면 운임만 표시
+function setIncludeCamFees(on) {
+  state.settings.includeCamFees = !!on;
   saveSettings();
   renderCalendar();
   renderDetail();
@@ -1580,10 +1595,10 @@ function camFeesPerAdult(dirKey) {
   const side = dirKey === 'ret' ? CAM_FEES.rt : CAM_FEES.ow;
   return (side.deptax || 0) + (side.fuel || 0) + (side.fund || 0) + (side.term || 0);
 }
-// 운임 + 부대비용 (항상 포함). koreaferry 공식 예약시 실제 총액에 맞춰 표기.
+// 토글(default ON) 이 켜져 있으면 운임+부대비용, 꺼지면 운임만. koreaferry 공식 예약 총액 반영.
 function camFullPrice(price, dirKey) {
   if (!price) return price;
-  return price + camFeesPerAdult(dirKey);
+  return state.settings.includeCamFees ? price + camFeesPerAdult(dirKey) : price;
 }
 
 const CAM_CLASS_OPTIONS = [
@@ -2039,12 +2054,14 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
           const camStyle = camRtSoldOut ? 'style="opacity:.6"' : '';
           const camFareSum = (depCv.price + cv.price);
           const feeTotal = camFeesPerAdult(departDir()) + camFeesPerAdult(returnDir());
+          const camSubRt = state.settings.includeCamFees
+            ? `<div class="cam-sub" ${camStyle}>운임 ${WON_MAN(camFareSum)} + 부대 ${WON_MAN(feeTotal)}</div>`
+            : '';
           camRowRt = `<div class="cam-row" ${camStyle}>
                         <span class="lbl">왕복카</span>
                         <span class="val">${WON_MAN(camRtTotal)}</span>
                         <span class="k">${abbrUnit()}${camRtSoldOut ? ' 매진' : ''}</span>
-                      </div>
-                      <div class="cam-sub" ${camStyle}>운임 ${WON_MAN(camFareSum)} + 부대 ${WON_MAN(feeTotal)}</div>`;
+                      </div>${camSubRt}`;
         }
         // 오는날 뱃지 — 이 셀이 선택된 return 이면
         const isReturnCell = state.rtReturn && state.rtReturn.date === dStr;
@@ -2056,18 +2073,20 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
            ${camRowRt}
            <div class="ferry" ${interpStyle}><span class="lbl">추천</span><span class="val">${WON_MAN((depData && depData.ferryRec || 0) + (dat.ferryRec || 0))}</span><span class="k">${abbrUnit()}</span></div>`;
       } else {
-        // 편도 또는 왕복 가는편 — 편도 가격 + 부대비용 breakdown subline
+        // 편도 또는 왕복 가는편 — 편도 가격 + (부대비용 포함 시) breakdown subline
         let camRow = '';
         if (cv) {
           const feeAmt = camFeesPerAdult(dir.key);
           const total = camFullPrice(cv.price, dir.key);
           const camStyle = cv.soldOut ? 'style="opacity:.6"' : '';
+          const camSub = state.settings.includeCamFees
+            ? `<div class="cam-sub" ${camStyle}>운임 ${WON_MAN(cv.price)} + 부대 ${WON_MAN(feeAmt)}</div>`
+            : '';
           camRow = `<div class="cam-row" ${camStyle}>
                       <span class="lbl">카멜리아</span>
                       <span class="val">${WON_MAN(total)}</span>
                       <span class="k">${abbrUnit()}${cv.soldOut ? ' 매진' : ''}</span>
-                    </div>
-                    <div class="cam-sub" ${camStyle}>운임 ${WON_MAN(cv.price)} + 부대 ${WON_MAN(feeAmt)}</div>`;
+                    </div>${camSub}`;
         }
         // 왕복 모드 : 선택된 가는날 / 오는날 셀에 뱃지 표기
         const isDepartCell = isRoundMode && dir.key === departDir() && state.rtDepart && state.rtDepart.date === dStr;
