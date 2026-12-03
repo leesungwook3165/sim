@@ -57,6 +57,16 @@
   .toolbar .trip-pick .lbl {
     padding:0 8px 0 10px; font-size:11px; color:var(--text3);
   }
+  /* class-pick 안 select (카멜리아·고속선 등급) */
+  .toolbar .class-pick select {
+    background:var(--bg3); color:var(--text); border:0; border-left:1px solid var(--border);
+    font-size:11.5px; font-family:inherit; padding:5px 8px 5px 10px;
+    cursor:pointer; outline:none; height:auto; min-width:auto; border-radius:0;
+  }
+  .toolbar .class-pick select:hover:not(:disabled) { background:var(--bg4); color:var(--accent); }
+  .toolbar .class-pick select:disabled { cursor:not-allowed; color:var(--text3); }
+  .toolbar .class-pick select:focus { outline:none; border-color:var(--accent); }
+
   /* 조회 기간 피커 — 편도/왕복 공용 (내용만 바뀜) */
   .toolbar .trip-date-pick {
     display:inline-flex; align-items:center; gap:6px; padding:3px 10px;
@@ -468,12 +478,26 @@
       </div>
 
 
-      <div class="class-pick" title="좌석 등급 — 변경 시 캐시 폐기 후 재조회 필요">
-        <span class="lbl">좌석:</span>
+      <div class="class-pick" title="항공 좌석 등급 — 변경 시 캐시 폐기 후 재조회 필요">
+        <span class="lbl">항공:</span>
         <button data-tc="1" onclick="setClass(1)">이코노미</button>
         <button data-tc="2" onclick="setClass(2)">프리미엄</button>
         <button data-tc="3" onclick="setClass(3)">비즈니스</button>
         <button data-tc="4" onclick="setClass(4)">퍼스트</button>
+      </div>
+
+      <div class="class-pick cam-class-pick" title="카멜리아 등급 — 캘린더 셀에 이 등급 가격 표시 (실속Ⅰ/Ⅱ 통합 중 최저)">
+        <span class="lbl">카멜리아:</span>
+        <select id="camClassSel" onchange="setCamClass(this.value)">
+          <!-- JS 로 options 생성 -->
+        </select>
+      </div>
+
+      <div class="class-pick" title="고속선 등급 — 데이터 소스 미연결 (향후 확장용)" style="opacity:.55">
+        <span class="lbl">고속선:</span>
+        <select disabled>
+          <option>데이터 미연결</option>
+        </select>
       </div>
 
       <div class="legend">
@@ -762,6 +786,7 @@ function loadSettings() {
     travelClass:1, adults:1, children:0,
     tripType:'oneway', stayNights:2,            // 'oneway' | 'round', 체류일
     originSide:'PUS',                           // 왕복 출발지 'PUS' | 'FUK' (가는편 시작점)
+    camClass:'2등일반실',                        // 카멜리아 등급 (셀 표시용). 기본 가장 낮은 등급.
   };
   try { return Object.assign(defaults, JSON.parse(localStorage.getItem('fareOptSettings') || '{}')); }
   catch(_) { return defaults; }
@@ -807,6 +832,18 @@ function applySettingsToUI() {
   document.querySelectorAll('.class-pick button[data-tc]').forEach(b => {
     b.classList.toggle('on', +b.dataset.tc === state.settings.travelClass);
   });
+  // 카멜리아 등급 드롭다운 — 옵션 생성 + 선택값 동기화
+  const camSel = document.getElementById('camClassSel');
+  if (camSel) {
+    if (!camSel.options.length) {
+      CAM_CLASS_OPTIONS.forEach(o => {
+        const opt = document.createElement('option');
+        opt.value = o.key; opt.textContent = o.label;
+        camSel.appendChild(opt);
+      });
+    }
+    camSel.value = state.settings.camClass || '2등일반실';
+  }
   // 편도/왕복 토글 하이라이트
   document.querySelectorAll('.trip-pick button[data-trip]').forEach(b => {
     b.classList.toggle('on', b.dataset.trip === state.settings.tripType);
@@ -955,6 +992,16 @@ function setTripType(type) {
   }
   saveSettings();
   applySettingsToUI();
+  renderCalendar();
+  renderDetail();
+}
+
+// 카멜리아 등급 변경 — 캘린더 셀 가격 재렌더만. 데이터 fetch 불필요.
+function setCamClass(key) {
+  const valid = CAM_CLASS_OPTIONS.some(o => o.key === key);
+  if (!valid) return;
+  state.settings.camClass = key;
+  saveSettings();
   renderCalendar();
   renderDetail();
 }
@@ -1408,6 +1455,31 @@ async function camelliaBatchFetch(dirKey, dates) {
 //   서버(워커/proxy_server.py) 가 HTML 파싱까지 수행하고 JSON 으로 반환하므로
 //   클라이언트는 DOMParser 쓸 일 없음.
 
+// Camellia 등급 분류 — plan-name 매칭 패턴 (실속할인Ⅰ/Ⅱ/Ⅲ 전부 포함).
+// 낮은 등급 → 높은 등급 순서.
+const CAM_CLASS_OPTIONS = [
+  { key:'2등일반실',    label:'2등 일반실',    pat: /2\s*등\s*일반실/ },
+  { key:'2등침대실',    label:'2등 침대실',    pat: /2\s*등\s*침대실/ },
+  { key:'1등2인실',     label:'1등 2인실',     pat: /1\s*등\s*2\s*인실/ },
+  { key:'1등4인실',     label:'1등 4인실',     pat: /1\s*등\s*4\s*인실/ },
+  { key:'1등5인화실',   label:'1등 5인 화실',  pat: /1\s*등\s*5\s*인\s*화실/ },
+  { key:'특등실',       label:'특등실',        pat: /특등실/ },
+  { key:'특별실',       label:'특별실',        pat: /특별실/ },
+];
+// 지정 등급의 특정일 가격 추출 — 가능 운임 우선, 전부 매진이면 최저가+soldOut.
+function camPriceForClass(dayCam, camClassKey) {
+  if (!dayCam || !Array.isArray(dayCam.plans)) return null;
+  const opt = CAM_CLASS_OPTIONS.find(o => o.key === camClassKey);
+  if (!opt) return null;
+  const matched = dayCam.plans.filter(p => p.price && opt.pat.test(p.name || ''));
+  if (!matched.length) return null;
+  const avail = matched.filter(p => p.available);
+  if (avail.length) {
+    return { price: Math.min(...avail.map(p => p.price)), soldOut: false };
+  }
+  return { price: Math.min(...matched.map(p => p.price)), soldOut: true };
+}
+
 // 등급별 상태 분류 : note 텍스트로 가능/매진/정원외/기타 구분
 // title 은 호버 시 서버 원문 전체 노출용 (short label 로 압축하면서 정보 손실 보완).
 function camPlanStatus(p) {
@@ -1785,12 +1857,12 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
       const interp = dat.interpolated ? '<span title="보간값" style="font-size:9px;color:var(--text3);margin-left:2px">~</span>' : '';
       const interpStyle = dat.interpolated ? 'style="opacity:.72"' : '';
       const flightsCnt = (dat.flights && dat.flights.length) ? dat.flights.length : 0;
-      // 카멜리아 가격 (원화 전용). 방향별 bucket 사용 — 각 셀은 해당 방향 편도가.
+      // 카멜리아 가격 — 사용자가 선택한 등급 (state.settings.camClass) 기준
       const camBucketName = dir.key === 'ret' ? 'camellia_ret' : 'camellia';
       const cam = (state.settings.currency === 'KRW' && state.data[camBucketName])
                     ? state.data[camBucketName][dStr] : null;
       let camRow = '';
-      const cv = camView(cam);
+      const cv = camPriceForClass(cam, state.settings.camClass);
       if (cv) {
         const camStyle = cv.soldOut ? 'style="opacity:.6"' : '';
         camRow = `<div class="cam-row" ${camStyle}>
