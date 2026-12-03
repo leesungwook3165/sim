@@ -201,6 +201,25 @@ def fetch_camellia_batch(dir_key, dates, number=5):
     post_req.add_header('Content-Type', 'application/x-www-form-urlencoded')
     opener.open(post_req, timeout=20).read()
 
+    # live 부대비용 (cost) 추출 — /rs/idv/reservation 페이지의 cost = {ow, rt} JS 객체
+    fees = None
+    try:
+        with opener.open(CAMELLIA_BASE + '/rs/idv/reservation', timeout=15) as fr:
+            fees_html = fr.read().decode('utf-8', errors='replace')
+        fees_m = re.search(r'cost\s*=\s*\{([\s\S]+?)\};', fees_html)
+        if fees_m:
+            def _parse_block(s):
+                out = {}
+                for km in re.finditer(r"['\"](\w+)['\"]\s*:\s*(\d+)", s):
+                    out[km.group(1)] = int(km.group(2))
+                return out
+            ow_m = re.search(r"['\"]ow['\"]\s*:\s*\{([^}]+)\}", fees_m.group(1))
+            rt_m = re.search(r"['\"]rt['\"]\s*:\s*\{([^}]+)\}", fees_m.group(1))
+            if ow_m and rt_m:
+                fees = {'ow': _parse_block(ow_m.group(1)), 'rt': _parse_block(rt_m.group(1))}
+    except Exception:
+        pass
+
     process = '2' if for_return else '1'
     harbor  = '1' if for_return else '2'
     results = []
@@ -213,7 +232,8 @@ def fetch_camellia_batch(dir_key, dates, number=5):
             results.append({'date': date, 'ok': True, **parsed})
         except Exception as e:
             results.append({'date': date, 'ok': False, 'error': str(e)})
-    return results
+    # 응답 : {items, fees} — 하위 호환 위해 items 는 array
+    return {'items': results, 'fees': fees}
 
 
 class ProxyHandler(SimpleHTTPRequestHandler):

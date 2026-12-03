@@ -901,15 +901,17 @@ function loadData() {
     if (!d.out || !d.ret) {
       console.log('[fare_optimizer] 레거시 데이터 구조 감지 — 폐기 후 재생성');
       localStorage.removeItem('fareOptData');
-      return { out:{}, ret:{}, camellia:{}, camellia_ret:{} };
+      return { out:{}, ret:{}, camellia:{}, camellia_ret:{}, camFees:null };
     }
     // 왕복은 이제 out + ret 를 그대로 사용 (rt_N 버킷 폐기)
     // 카멜리아는 방향별 분리 : camellia(가는편 PUS→FUK), camellia_ret(오는편 FUK→PUS)
     ['camellia', 'camellia_ret'].forEach(k => { if (!d[k]) d[k] = {}; });
     // 구 rt_N bucket 가 있으면 폐기 (용량 회수)
     ['rt_1','rt_2','rt_3','rt_4'].forEach(k => { if (d[k]) delete d[k]; });
+    // camFees : batch 응답에서 live 수신. 없으면 fallback 사용.
+    if (!d.camFees) d.camFees = null;
     return d;
-  } catch(_) { return { out:{}, ret:{}, camellia:{}, camellia_ret:{} }; }
+  } catch(_) { return { out:{}, ret:{}, camellia:{}, camellia_ret:{}, camFees:null }; }
 }
 function saveData() { localStorage.setItem('fareOptData', JSON.stringify(state.data)); }
 // 통화별 포맷 메타 — 심볼·만 단위 사용 여부·기본 상·하한 (현지 통화 기준)
@@ -1633,7 +1635,6 @@ async function camelliaBatchFetch(dirKey, dates) {
   else return null;
   base.searchParams.set('dir', dirKey === 'ret' ? 'ret' : 'out');
   base.searchParams.set('number', '5');
-  // 연속된 날짜면 from/to range (URL 간결) · 아니면 dates CSV
   if (_isContiguousDates(dates)) {
     base.searchParams.set('from', dates[0]);
     base.searchParams.set('to',   dates[dates.length - 1]);
@@ -1642,7 +1643,10 @@ async function camelliaBatchFetch(dirKey, dates) {
   }
   const res = await fetch(base.toString());
   if (!res.ok) throw new Error('Camellia batch HTTP ' + res.status);
-  return await res.json();
+  const json = await res.json();
+  // 응답은 { items, fees } 또는 (legacy) [ ... ] 배열
+  if (Array.isArray(json)) return { items: json, fees: null };
+  return json;
 }
 
 // 레거시 단건 camelliaFetch · parseCamelliaHTML 는 batch 로 전면 대체되어 제거.
@@ -1651,20 +1655,25 @@ async function camelliaBatchFetch(dirKey, dates) {
 
 // Camellia 등급 분류 — plan-name 매칭 패턴 (실속할인Ⅰ/Ⅱ/Ⅲ 전부 포함).
 // 낮은 등급 → 높은 등급 순서.
-// 카멜리아 부대비용 — 공식 예약 시 운임 외 추가 지불 (성인 1인 기준 KRW).
-// 출처 : koreaferry.co.kr 플랜 카트 페이지의 cost = {ow, rt} JS 객체. 유류할증료는
-// 월별, 나머지(출국세·관광기금·터미널이용료) 는 분기 이상 변동. 값이 바뀌면 여기만 수정.
-//   업데이트 : 2026-12-03 (사용자 실측 값)
-//   ow = 출발편 (PUS→FUK), rt = 리턴편 (FUK→PUS).
-const CAM_FEES = {
-  ow: { deptax: 6000,  fuel: 14000, fund: 1000, term: 0,    term_c: 0    },  // 21,000 성인
-  rt: { deptax: 27990, fuel: 13060, fund: 0,    term: 4660, term_c: 2330 },  // 45,710 성인
-  updated_at: '2026-12-03',
+// 카멜리아 부대비용 — batch 응답에서 live 값 수신 (fallback 으로 하드코딩값).
+// 출처 : koreaferry.co.kr /rs/idv/reservation 페이지의 cost = {ow, rt} JS 객체.
+//   fallback (초기 로드 전·fetch 실패 시) : 2026-12-03 실측 값
+const CAM_FEES_FALLBACK = {
+  ow: { deptax: 6000,  fuel: 14000, fund: 1000, term: 0,    term_c: 0    },
+  rt: { deptax: 27990, fuel: 13060, fund: 0,    term: 4660, term_c: 2330 },
 };
+// live fees 는 state.data.camFees 에 저장. 없으면 fallback.
+function _currentFees() {
+  return (state.data && state.data.camFees) || CAM_FEES_FALLBACK;
+}
 function camFeesPerAdult(dirKey) {
-  const side = dirKey === 'ret' ? CAM_FEES.rt : CAM_FEES.ow;
+  const fees = _currentFees();
+  const side = dirKey === 'ret' ? fees.rt : fees.ow;
+  if (!side) return 0;
   return (side.deptax || 0) + (side.fuel || 0) + (side.fund || 0) + (side.term || 0);
 }
+// 하위 호환용 — 레거시 코드가 CAM_FEES 를 직접 참조하면 fallback 사용
+const CAM_FEES = CAM_FEES_FALLBACK;
 // 토글(default ON) : 명시적으로 false 로 꺼진 경우만 운임만, 그 외(true·undefined)
 // 는 운임+부대비용. 체크박스 UI 의 '!== false' 동기화 기준과 일치.
 function camFullPrice(price, dirKey) {
@@ -1797,8 +1806,12 @@ async function fillCamellia(dates, dirKey, statusPrefix, onProgress) {
     if (run !== _camRun) return;
     const chunk = toFetch.slice(b, b + CHUNK);
     try {
-      const items = await camelliaBatchFetch(dirKey, chunk);
-      (items || []).forEach(it => {
+      const resp = await camelliaBatchFetch(dirKey, chunk);
+      const items = (resp && resp.items) || [];
+      if (resp && resp.fees && resp.fees.ow && resp.fees.rt) {
+        state.data.camFees = resp.fees;
+      }
+      items.forEach(it => {
         if (!it || !it.date) return;
         if (it.ok) {
           bucket[it.date] = {

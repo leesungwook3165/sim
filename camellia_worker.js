@@ -73,6 +73,31 @@ async function establishSession(dirKey, seedDate, number) {
   return cookieStr;
 }
 
+// ── 세션 live 부대비용 추출 : GET /rs/idv/reservation → cost = {ow, rt} 파싱 ────
+// 터미널·출국세·유류할증·관광기금 전부 koreaferry 서버에서 live 값.
+async function fetchLiveFees(cookieStr) {
+  try {
+    const r = await fetch(CAMELLIA_BASE + '/rs/idv/reservation', {
+      headers: { ...COMMON_HEADERS, 'Cookie': cookieStr },
+    });
+    if (!r.ok) return null;
+    const html = await r.text();
+    const m = /cost\s*=\s*\{([\s\S]+?)\};/.exec(html);
+    if (!m) return null;
+    const parseBlock = (s) => {
+      const o = {};
+      const re = /['"](\w+)['"]\s*:\s*(\d+)/g;
+      let mm;
+      while ((mm = re.exec(s)) !== null) o[mm[1]] = parseInt(mm[2], 10);
+      return o;
+    };
+    const owM = /['"]ow['"]\s*:\s*\{([^}]+)\}/.exec(m[1]);
+    const rtM = /['"]rt['"]\s*:\s*\{([^}]+)\}/.exec(m[1]);
+    if (!owM || !rtM) return null;
+    return { ow: parseBlock(owM[1]), rt: parseBlock(rtM[1]) };
+  } catch (_) { return null; }
+}
+
 // ── 단일 날짜 plan HTML GET ─────────────────────────────────────────────────
 async function fetchPlanHtml(dirKey, date, cookieStr) {
   const forReturn = dirKey === 'ret';
@@ -211,6 +236,9 @@ async function handleCamelliaBatch(request, cors) {
   // 세션 1회만 수립 (첫 날짜로) — number 적용
   const cookieStr = await establishSession(dirKey, dates[0], number);
 
+  // live 부대비용 추출 (plan GET 과 병렬) — koreaferry 공식 cost 객체
+  const feesPromise = fetchLiveFees(cookieStr);
+
   // N개 날짜 병렬 GET — 세션 쿠키 공유. koreaferry 서버 부담 완화 위해 4개씩 배치.
   const BATCH = 4;
   const SLEEP = 150;
@@ -231,7 +259,9 @@ async function handleCamelliaBatch(request, cors) {
     if (b + BATCH < dates.length) await new Promise(r => setTimeout(r, SLEEP));
   }
 
-  return new Response(JSON.stringify(results), {
+  const fees = await feesPromise;
+  // 응답 : { items, fees } — 하위 호환 위해 items 가 array. fees 는 null 가능.
+  return new Response(JSON.stringify({ items: results, fees }), {
     status: 200,
     headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8' },
   });
