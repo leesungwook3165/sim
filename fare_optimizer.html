@@ -285,6 +285,11 @@
              border:1px solid rgba(196,165,114,0.28); border-radius:6px; padding:10px 12px; }
   .cam-box .cam-head { display:flex; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap; }
   .cam-box .cam-note { font-size:10px; color:#8a7555; margin-bottom:8px; letter-spacing:.2px; }
+  .cam-box .cam-rt-sub {
+    font-size:11px; color:var(--text2); margin-bottom:6px; letter-spacing:.2px;
+    padding:4px 0; border-bottom:1px dashed rgba(196,165,114,0.18);
+  }
+  .cam-box .cam-rt-sub b { color:#e0c89a; font-variant-numeric:tabular-nums; }
   .cam-box .cam-head .nm { font-size:12px; color:#e0c89a; font-weight:700; }
   .cam-box .cam-head .sub { font-size:10.5px; color:#8a7555; }
   .cam-box .cam-head .ref-btn {
@@ -412,6 +417,12 @@
         <span class="lbl">종류:</span>
         <button data-trip="oneway" onclick="setTripType('oneway')">편도</button>
         <button data-trip="round" onclick="setTripType('round')">왕복</button>
+      </div>
+
+      <div class="trip-pick" id="originPick" style="display:none" title="왕복 가는편 출발지 선택 — 탭·사이드 패널 '가는/오는' 의미가 뒤바뀜">
+        <span class="lbl">출발:</span>
+        <button data-origin="PUS" onclick="setOriginSide('PUS')">부산</button>
+        <button data-origin="FUK" onclick="setOriginSide('FUK')">후쿠오카</button>
       </div>
 
 
@@ -704,15 +715,20 @@ const CCY = {
 };
 
 function loadSettings() {
-  try { return Object.assign({
+  const defaults = {
     ratio:76, basis:'avg', currency:'KRW', minFare:60000, maxFare:250000,
     travelClass:1, adults:1, children:0,
     tripType:'oneway', stayNights:2,            // 'oneway' | 'round', 체류일
-  }, JSON.parse(localStorage.getItem('fareOptSettings') || '{}')); }
-  catch(_) { return { ratio:76, basis:'avg', currency:'KRW', minFare:60000, maxFare:250000,
-                      travelClass:1, adults:1, children:0,
-                      tripType:'oneway', stayNights:2 }; }
+    originSide:'PUS',                           // 왕복 출발지 'PUS' | 'FUK' (가는편 시작점)
+  };
+  try { return Object.assign(defaults, JSON.parse(localStorage.getItem('fareOptSettings') || '{}')); }
+  catch(_) { return defaults; }
 }
+// 왕복 가는편·오는편이 어느 물리 방향(out=PUS→FUK, ret=FUK→PUS)에 매핑되는지
+function departDir() { return state.settings.originSide === 'FUK' ? 'ret' : 'out'; }
+function returnDir() { return state.settings.originSide === 'FUK' ? 'out' : 'ret'; }
+function departCamBucket() { return departDir() === 'ret' ? 'camellia_ret' : 'camellia'; }
+function returnCamBucket() { return returnDir() === 'ret' ? 'camellia_ret' : 'camellia'; }
 function saveSettings() { localStorage.setItem('fareOptSettings', JSON.stringify(state.settings)); }
 function loadQuota() {
   const now = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; })();
@@ -752,6 +768,12 @@ function applySettingsToUI() {
   // 편도/왕복 토글 하이라이트
   document.querySelectorAll('.trip-pick button[data-trip]').forEach(b => {
     b.classList.toggle('on', b.dataset.trip === state.settings.tripType);
+  });
+  // 출발지 토글 (왕복 모드에서만 노출) + 하이라이트
+  const originPick = document.getElementById('originPick');
+  if (originPick) originPick.style.display = state.settings.tripType === 'round' ? 'inline-flex' : 'none';
+  document.querySelectorAll('#originPick button[data-origin]').forEach(b => {
+    b.classList.toggle('on', b.dataset.origin === state.settings.originSide);
   });
   // 통합 기간 피커 — 편도/왕복에 따라 내용이 다른 섹션 노출
   const tripPick = document.getElementById('tripDatePick');
@@ -889,6 +911,20 @@ function setTripType(type) {
   } else {
     // 편도 복귀 시 왕복 선택 유지 (재전환 시 복원)
   }
+  saveSettings();
+  applySettingsToUI();
+  renderCalendar();
+  renderDetail();
+}
+
+// 출발지 전환 — 가는/오는 의미만 뒤바뀜. 데이터 fetch·날짜값은 그대로 유지.
+function setOriginSide(side) {
+  if (side !== 'PUS' && side !== 'FUK') return;
+  if (state.settings.originSide === side) return;
+  state.settings.originSide = side;
+  // 편도 선택 상태는 의미 없어지므로 초기화 (왕복 depart/return 은 유지)
+  state.selected = null;
+  state.activeDir = departDir();
   saveSettings();
   applySettingsToUI();
   renderCalendar();
@@ -1481,18 +1517,25 @@ function renderCalendar() {
     cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
   }
   // 편도·왕복 모두 동일 레이아웃 : 방향 탭 + 단일 캘린더 영역 (4개월 2×2)
-  // 왕복의 depart/return 는 툴바 date 피커 또는 셀 클릭(현재 탭 방향)으로 지정.
+  // 왕복 모드에선 depart 방향을 왼쪽 탭으로 — originSide 에 따라 순서 뒤집음.
   const tabsBar = document.createElement('div');
   tabsBar.className = 'dir-tabs';
-  DIRECTIONS.forEach(dir => {
+  const isRoundTabs = state.settings.tripType === 'round';
+  const orderedDirs = (isRoundTabs && state.settings.originSide === 'FUK')
+    ? [DIRECTIONS[1], DIRECTIONS[0]]
+    : DIRECTIONS;
+  orderedDirs.forEach(dir => {
     const btn = document.createElement('button');
-    btn.innerHTML = `<b>${dir.nm}</b><span class="dir-sub-mono">${dir.from} → ${dir.to}</span>`;
+    const rtTag = isRoundTabs
+      ? `<span class="dir-sub-mono" style="color:${dir.key === departDir() ? 'var(--low)' : 'var(--mid)'};font-weight:600">${dir.key === departDir() ? '가는편' : '오는편'}</span> `
+      : '';
+    btn.innerHTML = `${rtTag}<b>${dir.nm}</b><span class="dir-sub-mono">${dir.from} → ${dir.to}</span>`;
     if (dir.key === state.activeDir) btn.classList.add('on');
     btn.onclick = () => setActiveDir(dir.key);
     tabsBar.appendChild(btn);
   });
   wrap.appendChild(tabsBar);
-  const activeDir = DIRECTIONS.find(d => d.key === state.activeDir) || DIRECTIONS[0];
+  const activeDir = orderedDirs.find(d => d.key === state.activeDir) || orderedDirs[0];
   const sec = document.createElement('div');
   sec.className = 'dir-section';
   const inner = document.createElement('div');
@@ -1573,16 +1616,16 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
         if (dd.getTime() === depD.getTime()) cell.classList.add('rt-edge-start');
         if (dd.getTime() === retD.getTime()) cell.classList.add('rt-edge-end');
       }
-      // 끝점 : 가는편 탭의 depart 날짜 / 오는편 탭의 return 날짜만 .sel
-      if (dir.key === 'out' && state.rtDepart && state.rtDepart.date === dStr) cell.classList.add('sel', 'rt-depart');
-      if (dir.key === 'ret' && state.rtReturn && state.rtReturn.date === dStr) cell.classList.add('sel', 'rt-return');
+      // 끝점 : 가는편 탭의 depart 날짜 / 오는편 탭의 return 날짜만 .sel (originSide 반영)
+      if (dir.key === departDir() && state.rtDepart && state.rtDepart.date === dStr) cell.classList.add('sel', 'rt-depart');
+      if (dir.key === returnDir() && state.rtReturn && state.rtReturn.date === dStr) cell.classList.add('sel', 'rt-return');
     } else if (state.selected && state.selected.date === dStr && state.selected.dir === dir.key) {
       cell.classList.add('sel');
     }
     if (dd.getTime() === today.getTime()) cell.classList.add('today');
 
     // 왕복 : 오는편 캘린더의 depart 이전 날짜는 유효 반환일 아님 → 희미 + 클릭 비활성
-    const invalidReturn = isRoundMode && dir.key === 'ret' && state.rtDepart &&
+    const invalidReturn = isRoundMode && dir.key === returnDir() && state.rtDepart &&
                           PARSE_DATE(dStr) < PARSE_DATE(state.rtDepart.date);
 
     const todayDot = (dd.getTime() === today.getTime()) ? '<span class="today-dot"></span>' : '';
@@ -1654,16 +1697,15 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
 function selectDate(dStr, dirKey) {
   const isRound = state.settings.tripType === 'round';
   if (isRound) {
-    // 왕복 : dir 에 따라 depart 또는 return 로 세팅. 둘 다 있을 때 둘 다 갱신 가능.
-    if (dirKey === 'out') {
+    // 왕복 : 클릭한 물리방향 = 가는편(departDir)이면 rtDepart, 반대면 rtReturn 로 세팅
+    if (dirKey === departDir()) {
       state.rtDepart = { date: dStr };
-      // depart 가 return 보다 뒤면 return 을 depart+2박으로 자동 조정
       if (!state.rtReturn || PARSE_DATE(state.rtReturn.date) <= PARSE_DATE(dStr)) {
         const retD = new Date(PARSE_DATE(dStr).getTime() + 2 * DAY_MS);
         state.rtReturn = { date: FMT_DATE(retD) };
       }
     } else {
-      // 오는편 클릭 : depart 이전이면 무시 (유효하지 않은 return)
+      // 오는편 클릭 : depart 이전이면 무시
       if (state.rtDepart && PARSE_DATE(dStr) <= PARSE_DATE(state.rtDepart.date)) return;
       state.rtReturn = { date: dStr };
     }
@@ -1683,13 +1725,15 @@ function renderDetail() {
   const dateLbl = document.getElementById('detailDate');
   const isRound = state.settings.tripType === 'round';
 
-  // 왕복 모드 — depart + return 조합 요약
+  // 왕복 모드 — depart + return 조합 요약 (originSide 반영)
   if (isRound && state.rtDepart && state.rtReturn) {
     const dStr1 = state.rtDepart.date, dStr2 = state.rtReturn.date;
-    const d1 = state.data.out && state.data.out[dStr1];
-    const d2 = state.data.ret && state.data.ret[dStr2];
+    const depDirK = departDir(), retDirK = returnDir();
+    const d1 = state.data[depDirK] && state.data[depDirK][dStr1];
+    const d2 = state.data[retDirK] && state.data[retDirK][dStr2];
     const dd1 = PARSE_DATE(dStr1), dd2 = PARSE_DATE(dStr2);
-    dateLbl.textContent = `PUS ↔ FUK · ${dd1.getMonth()+1}.${dd1.getDate()} ~ ${dd2.getMonth()+1}.${dd2.getDate()} (${stayNightsFromSel()}박)`;
+    const originLbl = state.settings.originSide === 'FUK' ? 'FUK ↔ PUS' : 'PUS ↔ FUK';
+    dateLbl.textContent = `${originLbl} · ${dd1.getMonth()+1}.${dd1.getDate()} ~ ${dd2.getMonth()+1}.${dd2.getDate()} (${stayNightsFromSel()}박)`;
     if (!d1 || !d2) {
       host.innerHTML = '<div class="empty-hint">데이터 없음 — 재조회가 필요합니다.</div>';
       return;
@@ -1698,8 +1742,8 @@ function renderDetail() {
     const bp1 = basePrice(d1), bp2 = basePrice(d2);
     const total = bp1 + bp2;
     const basisKo = { min:'최저', avg:'평균', max:'최고' }[s.basis];
-    const cam1 = camView(state.data.camellia     && state.data.camellia    [dStr1]);
-    const cam2 = camView(state.data.camellia_ret && state.data.camellia_ret[dStr2]);
+    const cam1 = camView(state.data[departCamBucket()] && state.data[departCamBucket()][dStr1]);
+    const cam2 = camView(state.data[returnCamBucket()] && state.data[returnCamBucket()][dStr2]);
     const camTotal = (cam1 && cam2) ? (cam1.price + cam2.price) : null;
     host.innerHTML = `
       <div class="kv"><span class="k">가는편 (${dd1.getMonth()+1}.${dd1.getDate()})</span>
@@ -1718,9 +1762,9 @@ function renderDetail() {
       <div class="kv"><span class="k sub">공식</span>
                       <span class="v sub">${basisKo}가 × ${s.ratio}% · 편도 2개 합산</span></div>
       <button style="margin-top:12px; width:100%; padding:8px; background:var(--accent); color:#000; border:0; border-radius:5px; font-weight:600; cursor:pointer"
-              onclick="openModal('${dStr1}','out')">가는편 상세 보기</button>
+              onclick="openModal('${dStr1}','${depDirK}')">가는편 상세 보기</button>
       <button style="margin-top:6px; width:100%; padding:8px; background:var(--bg3); color:var(--text); border:1px solid var(--border); border-radius:5px; font-weight:600; cursor:pointer"
-              onclick="openModal('${dStr2}','ret')">오는편 상세 보기</button>`;
+              onclick="openModal('${dStr2}','${retDirK}')">오는편 상세 보기</button>`;
     return;
   }
 
@@ -1885,26 +1929,61 @@ function populateModal(dStr, dirKey) {
   const cv = camView(cam);
   if (cv) {
     const planRows = renderCamPlanRows(cam.plans);
-    const airRef = basePrice(d);    // 해당 방향 편도가
-    const diff = airRef - cv.price;
+    const isRoundMode = state.settings.tripType === 'round';
+    // 왕복 모드 : 클릭한 방향이 가는편/오는편 중 어느쪽인지 판단하여 반대방향 pair
+    const isClickDepart = dirKey === departDir();
+    const otherDirK   = isClickDepart ? returnDir() : departDir();
+    const otherBucket = otherDirK === 'ret' ? 'camellia_ret' : 'camellia';
+    const otherDate   = isClickDepart
+      ? (state.rtReturn && state.rtReturn.date)
+      : (state.rtDepart && state.rtDepart.date);
+    const otherCam = (isRoundMode && otherDate && state.data[otherBucket])
+      ? camView(state.data[otherBucket][otherDate]) : null;
+    const rtTotal = otherCam ? (cv.price + otherCam.price) : null;
+
+    // 항공 대비 비교 — 왕복이면 양방향 합산 vs 왕복 Camellia 합산
+    const airRefOne = basePrice(d);
+    let airRef = airRefOne, camRef = cv.price;
+    if (isRoundMode && otherCam) {
+      const otherAirDay = state.data[otherDirK] && otherDate ? state.data[otherDirK][otherDate] : null;
+      const otherAirBp = otherAirDay ? basePrice(otherAirDay) : 0;
+      airRef = airRefOne + otherAirBp;
+      camRef = rtTotal;
+    }
+    const diff = airRef - camRef;
     const diffPct = airRef > 0 ? (diff / airRef * 100) : 0;
     const diffTxt = diff > 0
       ? `카멜리아가 <b>${diff.toLocaleString('ko-KR')}원</b> 저렴 (<b>${diffPct.toFixed(1)}%↓</b>)`
       : `카멜리아가 <b>${Math.abs(diff).toLocaleString('ko-KR')}원</b> 비쌈 (<b>${Math.abs(diffPct).toFixed(1)}%↑</b>)`;
-    const dirSfx = dirKey === 'ret' ? ' · 오는편 FUK→PUS' : ' · 가는편 PUS→FUK';
+
+    // 모달 열린 셀의 물리 방향 라벨 (PUS→FUK or FUK→PUS) + 가는/오는 의미
+    const phys = dirKey === 'ret' ? 'FUK→PUS' : 'PUS→FUK';
+    const roleTag = isRoundMode ? (isClickDepart ? '가는편 · ' : '오는편 · ') : '';
+    const dirSfx = ` · ${roleTag}${phys}`;
+    const headPrice = (isRoundMode && rtTotal)
+      ? `${rtTotal.toLocaleString('ko-KR')}<span class="u">원 왕복합산</span>`
+      : `${cv.price.toLocaleString('ko-KR')}<span class="u">원 ${cv.soldOut ? '(전 등급 매진)' : '최저'}</span>`;
+    // depart 가격 / return 가격 — isClickDepart 기준
+    const departPrice = isClickDepart ? cv.price : (otherCam ? otherCam.price : 0);
+    const returnPrice = isClickDepart ? (otherCam ? otherCam.price : 0) : cv.price;
+    const rtSubline = (isRoundMode && otherCam)
+      ? `<div class="cam-rt-sub">가는 <b>${departPrice.toLocaleString('ko-KR')}</b>원 + 오는 <b>${returnPrice.toLocaleString('ko-KR')}</b>원 · 카멜리아는 왕복 번들 할인 없음 (편도×2)</div>`
+      : '';
+
     camSection = `
       <div class="cam-box">
         <div class="cam-head">
           <span class="nm">카멜리아</span>
           <span class="sub">뉴카멜리아호${dirSfx}${cam.isMock ? ' · 더미' : ''}</span>
           <button class="ref-btn" onclick="openCamRef()">공식 운임표 ↗</button>
-          <span class="min">${cv.price.toLocaleString('ko-KR')}<span class="u">원 ${cv.soldOut ? '(전 등급 매진)' : '최저'}</span></span>
+          <span class="min">${headPrice}</span>
         </div>
+        ${rtSubline}
         <div class="cam-note">성인가 기준 · 연령별 요금은 활성 등급에만 표기 (서버 제약)</div>
         <div class="cam-grid">
           ${planRows}
         </div>
-        <div class="delta">항공 ${ ({min:'최저', avg:'평균', max:'최고'})[state.settings.basis] }가 대비 ${diffTxt}</div>
+        <div class="delta">항공${isRoundMode ? ' 왕복합산' : ''} ${ ({min:'최저', avg:'평균', max:'최고'})[state.settings.basis] }가 대비 ${diffTxt}</div>
       </div>`;
   }
 
