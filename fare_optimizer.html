@@ -1018,7 +1018,11 @@ function applySettingsToUI() {
       rtDepartInp.value = state.rtDepart ? state.rtDepart.date : '';
     }
     if (rtReturnInp) {
-      rtReturnInp.min = state.rtDepart ? state.rtDepart.date : minStr;
+      // 카멜리아는 야간 페리 — 최소 1박 (당일 왕복 불가). return min = depart + 1일
+      const retMin = state.rtDepart
+        ? FMT_DATE(new Date(PARSE_DATE(state.rtDepart.date).getTime() + DAY_MS))
+        : minStr;
+      rtReturnInp.min = retMin;
       rtReturnInp.max = maxStr;
       rtReturnInp.value = state.rtReturn ? state.rtReturn.date : '';
     }
@@ -1040,9 +1044,11 @@ function onRangeStartChange() {
 function onRtDateInput(which) {
   const depEl = document.getElementById('rtDepartInput');
   const retEl = document.getElementById('rtReturnInput');
+  const today = new Date(); today.setHours(0,0,0,0);
   if (which === 'depart') {
     const v = depEl && depEl.value;
     if (!v) return;
+    if (PARSE_DATE(v) < today) { alert('과거 날짜는 선택할 수 없습니다.'); _syncPickerValues(); return; }
     state.rtDepart = { date: v };
     // return 이 depart 이하이면 자동 depart+2일로 보정
     if (!state.rtReturn || PARSE_DATE(state.rtReturn.date) <= PARSE_DATE(v)) {
@@ -1052,16 +1058,25 @@ function onRtDateInput(which) {
   } else {
     const v = retEl && retEl.value;
     if (!v) return;
+    if (PARSE_DATE(v) < today) { alert('과거 날짜는 선택할 수 없습니다.'); _syncPickerValues(); return; }
     if (state.rtDepart && PARSE_DATE(v) <= PARSE_DATE(state.rtDepart.date)) {
-      // depart 이하면 depart+1 로 밀기
+      alert('오는편은 가는편(' + state.rtDepart.date + ') 이후여야 합니다. 자동으로 다음날로 조정합니다.');
       const minD = new Date(PARSE_DATE(state.rtDepart.date).getTime() + DAY_MS);
       state.rtReturn = { date: FMT_DATE(minD) };
     } else {
       state.rtReturn = { date: v };
     }
   }
+  _ensureRtValid();
   renderCalendar();
   renderDetail();
+}
+// picker 입력이 reject 되었을 때 state 값으로 재동기화
+function _syncPickerValues() {
+  const depEl = document.getElementById('rtDepartInput');
+  const retEl = document.getElementById('rtReturnInput');
+  if (depEl) depEl.value = state.rtDepart ? state.rtDepart.date : '';
+  if (retEl) retEl.value = state.rtReturn ? state.rtReturn.date : '';
 }
 function onSettingChange() {
   state.settings.ratio     = +document.getElementById('ratio').value;
@@ -2219,6 +2234,27 @@ function rtCtxClose() {
   const m = document.getElementById('rtCtxMenu');
   if (m) m.classList.remove('open');
 }
+// 왕복 날짜 유효성 — 강제 invariant
+//   1. 둘 다 과거(어제 이하) 금지
+//   2. 둘 다 세팅 시 오는 > 가는 필수 (아니면 오는 null 로 되돌림)
+//   3. 자동 보정만, 사용자 조작 결과 조용히 유지
+function _ensureRtValid() {
+  const today = new Date(); today.setHours(0,0,0,0);
+  let adjusted = false;
+  if (state.rtDepart && PARSE_DATE(state.rtDepart.date) < today) {
+    state.rtDepart = null; adjusted = true;
+  }
+  if (state.rtReturn && PARSE_DATE(state.rtReturn.date) < today) {
+    state.rtReturn = null; adjusted = true;
+  }
+  if (state.rtDepart && state.rtReturn) {
+    if (PARSE_DATE(state.rtReturn.date) <= PARSE_DATE(state.rtDepart.date)) {
+      state.rtReturn = null; adjusted = true;
+    }
+  }
+  return adjusted;
+}
+
 // 탭 잠금 상태 — depart·return 상태에 따라 자유/잠금 결정
 //   둘 다 미설정 or 둘 다 설정 → 자유 (둘 다 활성)
 //   한쪽만 설정 → 그 쪽 탭 잠금, 반대쪽만 활성 (다음 선택 유도)
@@ -2234,12 +2270,11 @@ function rtCtxSetDepart() {
   const menu = document.getElementById('rtCtxMenu');
   const dStr = menu && menu.dataset.date;
   if (!dStr) return;
+  // 과거 날짜 거부
+  const today = new Date(); today.setHours(0,0,0,0);
+  if (PARSE_DATE(dStr) < today) { alert('과거 날짜는 선택할 수 없습니다.'); return; }
   state.rtDepart = { date: dStr };
-  // return 이 depart 이전·동일이면 무효화 (사용자가 다음 단계로 명시적 선택)
-  if (state.rtReturn && PARSE_DATE(state.rtReturn.date) <= PARSE_DATE(dStr)) {
-    state.rtReturn = null;
-  }
-  // 아직 return 안 되어 있으면 → 자동으로 오는편 탭 전환
+  _ensureRtValid();
   if (!state.rtReturn) state.activeDir = returnDir();
   rtCtxClose();
   renderCalendar();
@@ -2249,12 +2284,14 @@ function rtCtxSetReturn() {
   const menu = document.getElementById('rtCtxMenu');
   const dStr = menu && menu.dataset.date;
   if (!dStr) return;
+  const today = new Date(); today.setHours(0,0,0,0);
+  if (PARSE_DATE(dStr) < today) { alert('과거 날짜는 선택할 수 없습니다.'); return; }
   if (state.rtDepart && PARSE_DATE(dStr) <= PARSE_DATE(state.rtDepart.date)) {
-    alert('오는편은 가는편(' + state.rtDepart.date + ') 이후 날짜여야 합니다.');
+    alert('오는편은 가는편(' + state.rtDepart.date + ') 다음 날 이후여야 합니다.\n(카멜리아는 야간 페리라 당일 왕복 불가)');
     return;
   }
   state.rtReturn = { date: dStr };
-  // 아직 depart 안 되어 있으면 → 자동으로 가는편 탭 전환
+  _ensureRtValid();
   if (!state.rtDepart) state.activeDir = departDir();
   rtCtxClose();
   renderCalendar();
@@ -2741,6 +2778,8 @@ if (state.settings.tripType === 'round' && !state.rtDepart) {
   state.rtDepart = { date: FMT_DATE(today) };
   state.rtReturn = { date: FMT_DATE(retD) };
 }
+// localStorage 복원 후 유효성 검사 — 과거 날짜·뒤바뀜 자동 정리
+_ensureRtValid();
 // out + ret 둘 중 하나라도 데이터 있으면 재조회 생략
 const _activeBuckets = ['out','ret'];
 const hasAnyData = _activeBuckets.some(k => Object.keys(state.data[k] || {}).length > 0);
