@@ -445,6 +445,16 @@
              border:1px solid rgba(196,165,114,0.28); border-radius:6px; padding:10px 12px; }
   .cam-box .cam-head { display:flex; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap; }
   .cam-box .cam-note { font-size:10px; color:#8a7555; margin-bottom:8px; letter-spacing:.2px; }
+  /* 선택 등급 내 저/평/고 */
+  .cam-box .cam-class-stats {
+    display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+    padding:6px 10px; margin-bottom:8px;
+    background:rgba(196,165,114,0.07); border:1px solid rgba(196,165,114,0.22);
+    border-radius:5px; font-size:11px;
+  }
+  .cam-box .cam-class-stats .lbl { color:#c4a572; font-weight:700; letter-spacing:.2px; }
+  .cam-box .cam-class-stats .st  { color:var(--text2); font-variant-numeric:tabular-nums; }
+  .cam-box .cam-class-stats .st b { color:#e0c89a; font-weight:700; }
   .cam-box .cam-rt-sub {
     font-size:11px; color:var(--text2); margin-bottom:6px; letter-spacing:.2px;
     padding:4px 0; border-bottom:1px dashed rgba(196,165,114,0.18);
@@ -916,7 +926,7 @@ function loadSettings() {
     travelClass:1, adults:1, children:0,
     tripType:'oneway', stayNights:2,            // 'oneway' | 'round', 체류일
     originSide:'PUS',                           // 왕복 출발지 'PUS' | 'FUK' (가는편 시작점)
-    camClass:'2등일반실',                        // 카멜리아 등급 (셀 표시용). 기본 가장 낮은 등급.
+    camClass:'2등실',                            // 카멜리아 등급 (셀 표시용). 2등실/1등실/특등실 3-category.
     includeCamFees:true,                        // 카멜리아 가격에 부대비용 (유류·출국세·터미널) 합산 (default ON)
   };
   try { return Object.assign(defaults, JSON.parse(localStorage.getItem('fareOptSettings') || '{}')); }
@@ -963,17 +973,24 @@ function applySettingsToUI() {
   document.querySelectorAll('.class-pick button[data-tc]').forEach(b => {
     b.classList.toggle('on', +b.dataset.tc === state.settings.travelClass);
   });
-  // 카멜리아 등급 드롭다운 — 옵션 생성 + 선택값 동기화
+  // 카멜리아 등급 드롭다운 — 옵션 리셋 (3-category 로 교체됨) + 선택값 동기화
   const camSel = document.getElementById('camClassSel');
   if (camSel) {
-    if (!camSel.options.length) {
+    const existingKeys = Array.from(camSel.options).map(o => o.value);
+    const newKeys = CAM_CLASS_OPTIONS.map(o => o.key);
+    const sameSet = existingKeys.length === newKeys.length && existingKeys.every((k, i) => k === newKeys[i]);
+    if (!sameSet) {
+      camSel.innerHTML = '';
       CAM_CLASS_OPTIONS.forEach(o => {
         const opt = document.createElement('option');
         opt.value = o.key; opt.textContent = o.label;
         camSel.appendChild(opt);
       });
     }
-    camSel.value = state.settings.camClass || '2등일반실';
+    // 기존 localStorage 에 레거시 키 ('2등일반실' 등) 저장돼 있으면 default 로 fallback
+    const valid = CAM_CLASS_OPTIONS.some(o => o.key === state.settings.camClass);
+    if (!valid) state.settings.camClass = '2등실';
+    camSel.value = state.settings.camClass;
   }
   // 부대비용 체크박스 동기화 (default ON)
   const feeChk = document.getElementById('camFeeChk');
@@ -1650,27 +1667,39 @@ function camFullPrice(price, dirKey) {
   return state.settings.includeCamFees ? price + camFeesPerAdult(dirKey) : price;
 }
 
+// Camellia 등급 분류 — 3-category (실속Ⅰ/Ⅱ/Ⅲ 변종 모두 포괄).
+//   2등실 : 일반실 + 침대실
+//   1등실 : 2인실 + 4인실 + 5인 화실
+//   특등실 : 특등실(1·2·3인) + 특별실
 const CAM_CLASS_OPTIONS = [
-  { key:'2등일반실',    label:'2등 일반실',    pat: /2\s*등\s*일반실/ },
-  { key:'2등침대실',    label:'2등 침대실',    pat: /2\s*등\s*침대실/ },
-  { key:'1등2인실',     label:'1등 2인실',     pat: /1\s*등\s*2\s*인실/ },
-  { key:'1등4인실',     label:'1등 4인실',     pat: /1\s*등\s*4\s*인실/ },
-  { key:'1등5인화실',   label:'1등 5인 화실',  pat: /1\s*등\s*5\s*인\s*화실/ },
-  { key:'특등실',       label:'특등실',        pat: /특등실/ },
-  { key:'특별실',       label:'특별실',        pat: /특별실/ },
+  { key:'2등실',   label:'2등실',   pat: /2\s*등\s*(?:일반실|침대실)/ },
+  { key:'1등실',   label:'1등실',   pat: /1\s*등\s*(?:[0-9\s]*)(?:인실|화실)/ },
+  { key:'특등실',  label:'특등실',  pat: /특등실|특별실/ },
 ];
-// 지정 등급의 특정일 가격 추출 — 가능 운임 우선, 전부 매진이면 최저가+soldOut.
+// 지정 등급의 특정일 대표가 (최저) — camStatsForClass 사용
 function camPriceForClass(dayCam, camClassKey) {
+  const s = camStatsForClass(dayCam, camClassKey);
+  if (!s) return null;
+  return { price: s.min, soldOut: s.soldOut };
+}
+// 등급 내 저/평/고 집계 — 실속Ⅰ/Ⅱ/Ⅲ 변종 모두 합쳐 분포 산정
+function camStatsForClass(dayCam, camClassKey) {
   if (!dayCam || !Array.isArray(dayCam.plans)) return null;
   const opt = CAM_CLASS_OPTIONS.find(o => o.key === camClassKey);
   if (!opt) return null;
   const matched = dayCam.plans.filter(p => p.price && opt.pat.test(p.name || ''));
   if (!matched.length) return null;
   const avail = matched.filter(p => p.available);
-  if (avail.length) {
-    return { price: Math.min(...avail.map(p => p.price)), soldOut: false };
-  }
-  return { price: Math.min(...matched.map(p => p.price)), soldOut: true };
+  const basis = avail.length ? avail : matched;
+  const prices = basis.map(p => p.price).sort((a, b) => a - b);
+  const sum = prices.reduce((a, b) => a + b, 0);
+  return {
+    min: prices[0],
+    max: prices[prices.length - 1],
+    avg: Math.round(sum / prices.length),
+    count: basis.length,
+    soldOut: !avail.length,
+  };
 }
 
 // 등급별 상태 분류 : note 텍스트로 가능/매진/정원외/기타 구분
@@ -2579,6 +2608,21 @@ function populateModal(dStr, dirKey) {
       }
     }
 
+    // 선택된 등급 (2등실/1등실/특등실) 내 변종 저/평/고 — 부대비용 포함 반영
+    const classStats = camStatsForClass(cam, state.settings.camClass);
+    const classLabel = (CAM_CLASS_OPTIONS.find(o => o.key === state.settings.camClass) || {}).label || state.settings.camClass;
+    let camClassStatsRow = '';
+    if (classStats && classStats.count > 1) {
+      const toFull = p => camFullPrice(p, dirKey);
+      camClassStatsRow = `
+        <div class="cam-class-stats">
+          <span class="lbl">${classLabel} 내 변종 ${classStats.count}종</span>
+          <span class="st">저 <b>${WON(toFull(classStats.min))}</b></span>
+          <span class="st">평 <b>${WON(toFull(classStats.avg))}</b></span>
+          <span class="st">고 <b>${WON(toFull(classStats.max))}</b></span>
+        </div>`;
+    }
+
     camSection = `
       <div class="cam-box">
         <div class="cam-head">
@@ -2588,6 +2632,7 @@ function populateModal(dStr, dirKey) {
           <span class="min">${headPrice}</span>
         </div>
         ${rtSubline}
+        ${camClassStatsRow}
         <div class="cam-note">성인가 기준 · 연령별 요금은 활성 등급에만 표기 (서버 제약)</div>
         <div class="cam-grid">
           ${planRows}
