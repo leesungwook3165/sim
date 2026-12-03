@@ -1323,28 +1323,30 @@ async function camelliaBatchFetch(dirKey, dates) {
 //   서버(워커/proxy_server.py) 가 HTML 파싱까지 수행하고 JSON 으로 반환하므로
 //   클라이언트는 DOMParser 쓸 일 없음.
 
-// 등급별 상태 분류 : note 텍스트로 'ok' / 'so' (매진) / 'pax' (인원부족) 구분
+// 등급별 상태 분류 : note 텍스트로 가능/매진/정원외/기타 구분
+// title 은 호버 시 서버 원문 전체 노출용 (short label 로 압축하면서 정보 손실 보완).
 function camPlanStatus(p) {
-  if (p.available) return { cls: 'ok',  lbl: '가능' };
+  if (p.available) return { cls: 'ok',  lbl: '가능',  title: p.note || '예약 가능' };
   const note = p.note || '';
-  if (/매진/.test(note))                     return { cls: 'so',  lbl: '매진' };
-  if (/인원|예약\s*하실\s*수\s*없/.test(note)) return { cls: 'pax', lbl: '인원↔' };
-  return { cls: 'so', lbl: '불가' };
+  if (/매진/.test(note))                     return { cls: 'so',  lbl: '매진',   title: note || '매진' };
+  if (/인원|예약\s*하실\s*수\s*없/.test(note)) return { cls: 'pax', lbl: '정원외', title: note };
+  return { cls: 'so', lbl: '불가', title: note || '예약 불가' };
 }
 // cam.plans → cam-grid 로우 HTML. 2열 구조 : 등급명 · 가격(+상태 뱃지).
 function renderCamPlanRows(plans) {
   if (!plans || !plans.length) {
     return '<div class="empty-hint" style="grid-column:1/-1">등급 데이터 없음</div>';
   }
+  const esc = s => String(s || '').replace(/[<>"]/g, c => ({'<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   return plans.map(p => {
     const st = camPlanStatus(p);
     const priceTxt = p.price ? p.price.toLocaleString('ko-KR') + '원' : '—';
     return `
       <div class="row">
-        <div class="nm">${p.name || '—'}</div>
+        <div class="nm">${esc(p.name) || '—'}</div>
         <div class="pr ${p.available ? '' : 'na'}">
           <span class="val">${priceTxt}</span>
-          <span class="tag ${st.cls}">${st.lbl}</span>
+          <span class="tag ${st.cls}" title="${esc(st.title)}">${st.lbl}</span>
         </div>
       </div>`;
   }).join('');
