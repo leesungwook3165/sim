@@ -1667,14 +1667,16 @@ function camFullPrice(price, dirKey) {
   return state.settings.includeCamFees ? price + camFeesPerAdult(dirKey) : price;
 }
 
-// Camellia 등급 분류 — 3-category (실속Ⅰ/Ⅱ/Ⅲ 변종 모두 포괄).
-//   2등실 : 일반실 + 침대실
+// Camellia 등급 분류 — 3-category + 전체.
+//   2등실 (default) : 일반실 + 침대실
 //   1등실 : 2인실 + 4인실 + 5인 화실
 //   특등실 : 특등실(1·2·3인) + 특별실
+//   전체 : 모든 변종
 const CAM_CLASS_OPTIONS = [
   { key:'2등실',   label:'2등실',   pat: /2\s*등\s*(?:일반실|침대실)/ },
   { key:'1등실',   label:'1등실',   pat: /1\s*등\s*(?:[0-9\s]*)(?:인실|화실)/ },
   { key:'특등실',  label:'특등실',  pat: /특등실|특별실/ },
+  { key:'전체',    label:'전체',    pat: /./ },
 ];
 // 지정 등급의 특정일 대표가 (최저) — camStatsForClass 사용
 function camPriceForClass(dayCam, camClassKey) {
@@ -2167,7 +2169,7 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
            ${camRowRt}
            <div class="ferry" ${interpStyle}><span class="lbl">추천</span><span class="val">${WON_MAN((depData && depData.ferryRec || 0) + (dat.ferryRec || 0))}</span><span class="k">${abbrUnit()}</span></div>`;
       } else {
-        // 편도 또는 왕복 가는편 — 편도 가격 + (부대비용 포함 시) breakdown subline
+        // 편도 또는 왕복 가는편 — 선택 등급 운임 + 부대비용 + 매진·미제공 명시
         let camRow = '';
         if (cv) {
           const feeAmt = camFeesPerAdult(dir.key);
@@ -2181,6 +2183,13 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
                       <span class="val">${WON_MAN(total)}</span>
                       <span class="k">${abbrUnit()}${cv.soldOut ? ' 매진' : ''}</span>
                     </div>${camSub}`;
+        } else if (cam && Array.isArray(cam.plans) && cam.plans.length) {
+          // 선택 등급의 변종이 아예 데이터에 없음 — "미제공" 표기
+          camRow = `<div class="cam-row" style="opacity:.5">
+                      <span class="lbl">카멜리아</span>
+                      <span class="val">—</span>
+                      <span class="k">${state.settings.camClass} 미제공</span>
+                    </div>`;
         }
         // 왕복 모드 : 선택된 가는날 / 오는날 셀에 뱃지 표기
         const isDepartCell = isRoundMode && dir.key === departDir() && state.rtDepart && state.rtDepart.date === dStr;
