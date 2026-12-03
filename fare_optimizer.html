@@ -1049,13 +1049,20 @@ async function refreshAll() {
       // 병렬 배치 호출 — 5개 단위. SerpApi throttle 보호 + ~2배 빠른 로딩.
       const BATCH_SIZE = 5;
       for (let b = 0; b < actual.length; b += BATCH_SIZE) {
+        if (_serpApiExhausted) {
+          // 서킷 브레이커 작동 — 남은 slot tick 만 소진하고 중단
+          for (let k = b; k < actual.length; k++) tick();
+          break;
+        }
         const batch = actual.slice(b, b + BATCH_SIZE);
         await Promise.all(batch.map(async dateStr => {
+          if (_serpApiExhausted) { tick(); return; }
           try {
             const fresh = await serpApiFetch(dateStr, dir);
             if (fresh) { bucket[dateStr] = fresh; bumpQuota(1); totalCalls++; }
           } catch(err) {
-            console.warn('[SerpApi]', dir.key, dateStr, err);
+            // 쿼터 소진 메시지는 한 번만, 나머지는 조용히
+            if (!_serpApiExhausted) console.warn('[SerpApi]', dir.key, dateStr, err.message || err);
           }
           tick();
         }));
@@ -1120,7 +1127,25 @@ function interpolateMissing(dates, dirKey) {
 // ══════════════════════════════════════════════════════════════════
 //  SerpApi 호출 — Google Flights
 // ══════════════════════════════════════════════════════════════════
+// 서킷 브레이커 : 429 (쿼터 소진) 받으면 이번 세션 내 모든 후속 호출 차단.
+// 페이지 새로고침 or 수동 reset 전까지 유지. Camellia 는 독립 — 계속 동작.
+let _serpApiExhausted = false;
+let _serpApiExhaustedReason = '';
+function markSerpApiExhausted(reason) {
+  if (_serpApiExhausted) return;
+  _serpApiExhausted = true;
+  _serpApiExhaustedReason = reason || 'quota';
+  state.quota.used = 250;      // 로컬 트래커도 상한에 꽂아 다음 호출 시 사전 차단
+  saveQuota();
+  renderQuotaUI();
+  const sm = document.getElementById('statusMode');
+  if (sm) {
+    sm.innerHTML = `<span style="color:var(--red);font-weight:700">⚠ SerpApi 쿼터 소진</span> <span style="color:var(--text3);font-size:10.5px">— 카멜리아만 계속 수집</span>`;
+  }
+}
+
 async function serpApiFetch(dateStr, dir) {
+  if (_serpApiExhausted) throw new Error('SerpApi 쿼터 소진 — 세션 차단');
   // 3가지 경로:
   //   (a) localhost : /serpapi 경로 (proxy_server.py)
   //   (b) 배포 + Worker URL 설정됨 : Cloudflare Worker
@@ -1158,11 +1183,18 @@ async function serpApiFetch(dateStr, dir) {
   const res = await fetch(fetchUrl);
   if (!res.ok) {
     const txt = await res.text().catch(() => '');
+    // 429 또는 응답에 "run out of searches" 류 → 서킷 브레이커 작동
+    if (res.status === 429 || /out of searches|quota|rate limit/i.test(txt)) {
+      markSerpApiExhausted('http-' + res.status);
+    }
     console.error('[SerpApi] HTTP', res.status, txt.slice(0, 500));
     throw new Error('HTTP ' + res.status + ': ' + txt.slice(0, 200));
   }
   const j = await res.json();
   if (j.error) {
+    if (/out of searches|quota|rate limit/i.test(j.error)) {
+      markSerpApiExhausted('response');
+    }
     console.error('[SerpApi] 에러 응답:', j.error);
     throw new Error('SerpApi: ' + j.error);
   }
@@ -1830,6 +1862,8 @@ function renderQuotaUI() {
 applySettingsToUI();
 renderKeyState();
 renderQuotaUI();
+// 이전 세션에 쿼터 소진 상태로 저장되어 있으면 서킷 브레이커 즉시 활성화 — 쓸데없는 429 폭증 방지
+if (state.quota.used >= 250) markSerpApiExhausted('cached-quota');
 // 초기 체크박스 상태 — 키가 있으면 실제 모드로 시작
 { const mc = document.getElementById('useMock'); if (mc) mc.checked = state.mock; }
 // 왕복 모드 시작 상태 복원 — depart/return 이 없으면 기본 2박 세팅
