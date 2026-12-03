@@ -286,8 +286,45 @@
   .cam-box .cam-head { display:flex; align-items:baseline; gap:8px; margin-bottom:8px; }
   .cam-box .cam-head .nm { font-size:12px; color:#e0c89a; font-weight:700; }
   .cam-box .cam-head .sub { font-size:10.5px; color:#8a7555; }
-  .cam-box .cam-head .min { margin-left:auto; font-size:14px; font-weight:700; color:#fff; font-variant-numeric:tabular-nums; }
+  .cam-box .cam-head .ref-btn {
+    margin-left:auto; padding:4px 10px; font-size:10.5px; font-weight:600;
+    background:rgba(196,165,114,0.18); color:#e0c89a;
+    border:1px solid rgba(196,165,114,0.4); border-radius:4px;
+    cursor:pointer; font-family:inherit; letter-spacing:.2px;
+    transition:background .12s, color .12s;
+  }
+  .cam-box .cam-head .ref-btn:hover { background:rgba(196,165,114,0.32); color:#fff; }
+  .cam-box .cam-head .min { font-size:14px; font-weight:700; color:#fff; font-variant-numeric:tabular-nums; }
   .cam-box .cam-head .min .u { font-size:10px; color:#8a7555; font-weight:400; margin-left:2px; }
+
+  /* 공식 운임표 iframe 팝업 */
+  .cam-ref-overlay {
+    position:fixed; inset:0; background:rgba(5,12,25,0.85); z-index:300;
+    display:none; align-items:center; justify-content:center; padding:20px;
+  }
+  .cam-ref-overlay.open { display:flex; }
+  .cam-ref-popup {
+    background:#fff; border:1px solid var(--border2); border-radius:8px;
+    width:min(960px, 100%); height:min(85vh, 760px);
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  .cam-ref-head {
+    padding:10px 14px; display:flex; align-items:center; gap:10px;
+    background:var(--bg3); color:var(--text); border-bottom:1px solid var(--border);
+  }
+  .cam-ref-head h4 { font-size:13px; font-weight:700; color:#e0c89a; margin:0; }
+  .cam-ref-head .src { font-size:11px; color:var(--text3); }
+  .cam-ref-head .src a { color:var(--accent); text-decoration:none; }
+  .cam-ref-head .src a:hover { text-decoration:underline; }
+  .cam-ref-head .spacer { margin-left:auto; }
+  .cam-ref-close {
+    background:transparent; border:0; color:var(--text2); font-size:22px;
+    cursor:pointer; padding:0 6px; line-height:1;
+  }
+  .cam-ref-close:hover { color:#fff; }
+  .cam-ref-iframe {
+    flex:1; border:0; width:100%; background:#fff;
+  }
   .cam-box .cam-grid { display:grid; grid-template-columns:1fr 90px 80px; gap:6px 10px; font-size:11.5px; }
   .cam-box .cam-grid .row { display:contents; }
   .cam-box .cam-grid .nm { color:var(--text); }
@@ -486,6 +523,19 @@
       </button>
     </div>
 
+  </div>
+</div>
+
+<!-- ======================= 공식 운임표 팝업 ======================= -->
+<div class="cam-ref-overlay" id="camRefOverlay" onclick="if (event.target === this) closeCamRef()">
+  <div class="cam-ref-popup" role="dialog" aria-modal="true">
+    <div class="cam-ref-head">
+      <h4>뉴카멜리아호 공식 운임표</h4>
+      <span class="src">출처: <a href="https://koreaferry.kr/user-guide/passenger-fare/" target="_blank" rel="noopener">koreaferry.kr ↗</a></span>
+      <div class="spacer"></div>
+      <button class="cam-ref-close" onclick="closeCamRef()" aria-label="닫기">×</button>
+    </div>
+    <iframe class="cam-ref-iframe" id="camRefFrame" referrerpolicy="no-referrer"></iframe>
   </div>
 </div>
 
@@ -1666,7 +1716,26 @@ function openModal(dStr, dirKey) {
 function closeModal() {
   document.getElementById('modal').classList.remove('open');
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+// 공식 운임표 (koreaferry.kr) iframe 팝업 — lazy load, 닫을 때 src 비워 메모리 반환
+function openCamRef() {
+  const ov = document.getElementById('camRefOverlay');
+  const frame = document.getElementById('camRefFrame');
+  if (frame && !frame.src) frame.src = 'https://koreaferry.kr/user-guide/passenger-fare/';
+  if (ov) ov.classList.add('open');
+}
+function closeCamRef() {
+  const ov = document.getElementById('camRefOverlay');
+  if (ov) ov.classList.remove('open');
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  // 공식운임표 → 모달 → 그 외 순으로 닫음 (위에서 아래로)
+  const refOv = document.getElementById('camRefOverlay');
+  if (refOv && refOv.classList.contains('open')) { closeCamRef(); return; }
+  closeModal();
+});
 
 function populateModal(dStr, dirKey) {
   const dirInfo = dirLabel(dirKey);
@@ -1696,6 +1765,7 @@ function populateModal(dStr, dirKey) {
           <div class="cam-head">
             <span class="nm">카멜리아</span>
             <span class="sub">뉴카멜리아호${dirSfx}</span>
+            <button class="ref-btn" onclick="openCamRef()">공식 운임표 ↗</button>
             <span class="min">${cvOnly.price.toLocaleString('ko-KR')}<span class="u">원 ${cvOnly.soldOut ? '(전 등급 매진)' : '최저'}</span></span>
           </div>
           <div class="cam-grid">
@@ -1778,6 +1848,7 @@ function populateModal(dStr, dirKey) {
         <div class="cam-head">
           <span class="nm">카멜리아</span>
           <span class="sub">뉴카멜리아호${dirSfx}${cam.isMock ? ' · 더미' : ''}</span>
+          <button class="ref-btn" onclick="openCamRef()">공식 운임표 ↗</button>
           <span class="min">${cv.price.toLocaleString('ko-KR')}<span class="u">원 ${cv.soldOut ? '(전 등급 매진)' : '최저'}</span></span>
         </div>
         <div class="cam-grid">
