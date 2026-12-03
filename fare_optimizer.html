@@ -118,6 +118,38 @@
   }
   .dir-tabs button:hover { color:var(--text); background:rgba(74,158,255,0.06); }
   .dir-tabs button.on { color:var(--accent); border-bottom-color:var(--accent); }
+  /* 왕복 모드 방향별 색상 — 가는편(초록) / 오는편(주황) 확실히 구분 */
+  .dir-tabs button.dir-depart { border-left:4px solid var(--low); }
+  .dir-tabs button.dir-return { border-left:4px solid var(--mid); }
+  .dir-tabs button.dir-depart.on {
+    background:rgba(46,204,113,0.12); color:var(--low);
+    border-bottom-color:var(--low);
+  }
+  .dir-tabs button.dir-return.on {
+    background:rgba(243,156,18,0.12); color:var(--mid);
+    border-bottom-color:var(--mid);
+  }
+  /* 방향 라벨 핀 뱃지 */
+  .dir-tabs .role-pill {
+    display:inline-block; padding:3px 10px; font-size:11px; font-weight:800;
+    border-radius:12px; letter-spacing:.4px; margin-right:6px; vertical-align:1px;
+  }
+  .dir-tabs .role-pill.depart { background:var(--low); color:#0a1f0f; }
+  .dir-tabs .role-pill.return { background:var(--mid); color:#2a1e0a; }
+  /* 캘린더 상단 방향 배너 — 지금 보는 방향 명확 */
+  .dir-banner {
+    display:flex; align-items:center; gap:8px; padding:8px 14px;
+    border-radius:6px; margin-bottom:10px; font-size:13px; font-weight:600;
+    border-left:4px solid transparent;
+  }
+  .dir-banner.dir-depart { background:rgba(46,204,113,0.1);  border-left-color:var(--low); color:var(--low); }
+  .dir-banner.dir-return { background:rgba(243,156,18,0.1);  border-left-color:var(--mid); color:var(--mid); }
+  .dir-banner .role-pill {
+    display:inline-block; padding:3px 10px; font-size:11px; font-weight:800;
+    border-radius:12px; letter-spacing:.4px;
+  }
+  .dir-banner .role-pill.depart { background:var(--low); color:#0a1f0f; }
+  .dir-banner .role-pill.return { background:var(--mid); color:#2a1e0a; }
   /* 왕복 탭 잠금 — 한쪽만 설정됐을 때 그 쪽은 못 누름 (반대쪽 유도) */
   .dir-tabs button.rt-locked {
     opacity:.35; cursor:not-allowed;
@@ -1903,17 +1935,15 @@ function renderCalendar() {
     : DIRECTIONS;
   orderedDirs.forEach(dir => {
     const btn = document.createElement('button');
-    // 탭은 순수 '뷰 전환' 용 — 선택(가는/오는) 은 셀 우클릭 메뉴 담당
-    let roleTag = '';
+    // 왕복 모드에서만 방향별 색상 pill + 진한 테마
+    let rolePill = '';
     if (isRoundTabs) {
       const isDepartTab = dir.key === departDir();
-      const label = isDepartTab ? '가는편' : '오는편';
-      const color = isDepartTab ? 'var(--low)' : 'var(--mid)';
-      roleTag = `<span class="dir-sub-mono" style="color:${color};font-weight:700">${label}</span> `;
+      btn.classList.add(isDepartTab ? 'dir-depart' : 'dir-return');
+      rolePill = `<span class="role-pill ${isDepartTab ? 'depart' : 'return'}">${isDepartTab ? '가는편' : '오는편'}</span>`;
     }
-    btn.innerHTML = `${roleTag}<b>${dir.nm}</b><span class="dir-sub-mono">${dir.from} → ${dir.to}</span>`;
+    btn.innerHTML = `${rolePill}<b>${dir.nm}</b><span class="dir-sub-mono">${dir.from} → ${dir.to}</span>`;
     if (dir.key === state.activeDir) btn.classList.add('on');
-    // 왕복 모드 : 한쪽만 세팅된 경우 그 쪽 탭 잠금 (반대쪽 선택 유도)
     if (isRoundTabs && rtTabLocked(dir.key)) btn.classList.add('rt-locked');
     btn.onclick = () => {
       if (btn.classList.contains('rt-locked')) return;
@@ -1927,6 +1957,14 @@ function renderCalendar() {
   }
   wrap.appendChild(tabsBar);
   const activeDir = orderedDirs.find(d => d.key === state.activeDir) || orderedDirs[0];
+  // 왕복 모드 : 현재 보는 방향 명시 배너 (큰 글씨 + 색상)
+  if (isRoundTabs) {
+    const isActiveDepart = activeDir.key === departDir();
+    const banner = document.createElement('div');
+    banner.className = 'dir-banner ' + (isActiveDepart ? 'dir-depart' : 'dir-return');
+    banner.innerHTML = `<span class="role-pill ${isActiveDepart ? 'depart' : 'return'}">${isActiveDepart ? '가는편' : '오는편'}</span> <b>${activeDir.nm}</b> <span style="color:var(--text3);font-size:11px">· 셀 우클릭으로 가는/오는 날짜 설정</span>`;
+    wrap.appendChild(banner);
+  }
   const sec = document.createElement('div');
   sec.className = 'dir-section';
   const inner = document.createElement('div');
