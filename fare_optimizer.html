@@ -310,11 +310,13 @@
   .cell .cam-row .lbl { font-size:9px; color:#c4a572; font-weight:600; letter-spacing:.2px; }
   .cell .cam-row .val { font-weight:600; }
   .cell .cam-row .k   { font-size:9px; color:#8a7555; font-weight:400; }
-  /* 카멜리아 운임+부대 breakdown subline */
+  /* 카멜리아 운임+부대 breakdown subline — 명확히 보이게 */
   .cell .cam-sub {
-    font-size:8.5px; color:#8a7555; margin-top:-1px; letter-spacing:.1px;
-    line-height:1.25; font-variant-numeric:tabular-nums;
+    font-size:9.5px; color:#d4b883; margin-top:1px; letter-spacing:.15px;
+    line-height:1.35; font-variant-numeric:tabular-nums;
+    padding:1px 3px; background:rgba(196,165,114,0.08); border-radius:3px;
   }
+  .cell .cam-sub b { color:#f0d7a3; font-weight:700; }
   /* 왕복 선택 셀 역할 뱃지 — '가는날' / '오는날' */
   .cell .role-badge {
     display:inline-block; font-size:9px; font-weight:800; letter-spacing:.3px;
@@ -2118,7 +2120,7 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
           const feeRet = camFeesPerAdult(returnDir());
           const feeTotal = feeDep + feeRet;
           const camSubRt = state.settings.includeCamFees
-            ? `<div class="cam-sub" ${camStyle}>운임 ${WON_MAN(camFareSum)} + 부대 ${WON_MAN(feeTotal)} (가 ${WON_MAN(feeDep)} · 오 ${WON_MAN(feeRet)})</div>`
+            ? `<div class="cam-sub" ${camStyle}>운임 <b>${WON_MAN(camFareSum)}</b> + 부대 <b>${WON_MAN(feeTotal)}</b> <span style="color:#a89060">(가 ${WON_MAN(feeDep)} · 오 ${WON_MAN(feeRet)})</span></div>`
             : '';
           camRowRt = `<div class="cam-row" ${camStyle}>
                         <span class="lbl">왕복카</span>
@@ -2143,7 +2145,7 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
           const total = camFullPrice(cv.price, dir.key);
           const camStyle = cv.soldOut ? 'style="opacity:.6"' : '';
           const camSub = state.settings.includeCamFees
-            ? `<div class="cam-sub" ${camStyle}>운임 ${WON_MAN(cv.price)} + 부대 ${WON_MAN(feeAmt)}</div>`
+            ? `<div class="cam-sub" ${camStyle}>운임 <b>${WON_MAN(cv.price)}</b> + 부대 <b>${WON_MAN(feeAmt)}</b></div>`
             : '';
           camRow = `<div class="cam-row" ${camStyle}>
                       <span class="lbl">카멜리아</span>
