@@ -107,6 +107,30 @@
   .cal-wrap-inner { display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; }
   @media (max-width:800px) { .cal-wrap-inner { grid-template-columns:1fr; } }
 
+  /* 왕복 모드 조합 총액 요약 바 — 캘린더 상단 상시 노출 */
+  .rt-total-bar {
+    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+    background:linear-gradient(90deg, rgba(74,158,255,0.09), rgba(46,204,113,0.05));
+    border:1px solid rgba(74,158,255,0.3); border-radius:7px;
+    padding:8px 14px; margin:0 0 10px; font-size:12px;
+  }
+  .rt-total-bar .label { font-size:10.5px; color:var(--text3); letter-spacing:.3px; text-transform:uppercase; }
+  .rt-total-bar .seg { display:inline-flex; align-items:center; gap:5px; }
+  .rt-total-bar .seg .lb { font-size:10.5px; color:var(--text3); }
+  .rt-total-bar .seg .vl { font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.2px; }
+  .rt-total-bar .seg.air .vl { color:#fff; font-size:13.5px; }
+  .rt-total-bar .seg.cam .vl { color:#e0c89a; font-size:13.5px; }
+  .rt-total-bar .seg.rec .vl { color:var(--accent); font-size:13.5px; }
+  .rt-total-bar .sep { width:1px; height:14px; background:var(--border2); }
+  .rt-total-bar .dates { color:var(--text2); font-variant-numeric:tabular-nums; letter-spacing:.2px; }
+  .rt-total-bar .dates b { color:#fff; }
+  .rt-total-bar .delta {
+    margin-left:auto; font-size:11px; padding:2px 8px; border-radius:9px;
+    background:rgba(90,123,163,0.18); color:var(--text2);
+  }
+  .rt-total-bar .delta.cheap { background:rgba(46,204,113,0.16); color:var(--accent2); }
+  .rt-total-bar .delta.exp   { background:rgba(231,76,60,0.16);  color:#f1958d; }
+
   /* 왕복 모드 선택 날짜 시각 — depart·return 끝점 outline + 사이 범위 배경 */
   .cell.rt-range { background:rgba(46,204,113,0.11); }            /* 범위 내 모든 셀 : 연초록 틴트 */
   .cell.rt-range.rt-edge-start { border-left:3px solid var(--low); }   /* depart 쪽 시작 */
@@ -1502,6 +1526,48 @@ function mockCamellia(date) {
   return { krw_min, plans, fetchedAt: Date.now(), isMock: true };
 }
 
+// 왕복 통합운임 요약 바 — depart/return 조합의 왕복 총액을 한 줄로.
+// 항공 왕복 (편도 2개 합) · 카멜리아 왕복 (편도 2개 합) · 추천 운임 (왕복) · 비교 델타.
+function _buildRtTotalBar() {
+  const dStr1 = state.rtDepart && state.rtDepart.date;
+  const dStr2 = state.rtReturn && state.rtReturn.date;
+  if (!dStr1 || !dStr2) return null;
+  const depDirK = departDir(), retDirK = returnDir();
+  const d1 = state.data[depDirK] && state.data[depDirK][dStr1];
+  const d2 = state.data[retDirK] && state.data[retDirK][dStr2];
+  const cam1 = camView(state.data[departCamBucket()] && state.data[departCamBucket()][dStr1]);
+  const cam2 = camView(state.data[returnCamBucket()] && state.data[returnCamBucket()][dStr2]);
+  const airTotal = (d1 && d2) ? (basePrice(d1) + basePrice(d2)) : null;
+  const camTotal = (cam1 && cam2) ? (cam1.price + cam2.price) : null;
+  const recTotal = (d1 && d2) ? ((d1.ferryRec || 0) + (d2.ferryRec || 0)) : null;
+
+  const dd1 = PARSE_DATE(dStr1), dd2 = PARSE_DATE(dStr2);
+  const fmtD = d => `${d.getMonth()+1}.${d.getDate()}`;
+  const stayLbl = `${stayNightsFromSel()}박`;
+
+  // 델타 (카멜리아 vs 항공)
+  let deltaHtml = '';
+  if (airTotal && camTotal) {
+    const diff = airTotal - camTotal;
+    const pct = (diff / airTotal * 100);
+    const cls = diff > 0 ? 'cheap' : diff < 0 ? 'exp' : '';
+    const sign = diff > 0 ? '↓' : '↑';
+    deltaHtml = `<span class="delta ${cls}">카멜리아 ${diff >= 0 ? '-' : '+'}${Math.abs(diff).toLocaleString('ko-KR')}원 (${Math.abs(pct).toFixed(1)}%${sign})</span>`;
+  }
+
+  const bar = document.createElement('div');
+  bar.className = 'rt-total-bar';
+  bar.innerHTML = `
+    <span class="label">왕복 통합</span>
+    <span class="dates"><b>${fmtD(dd1)}</b> → <b>${fmtD(dd2)}</b> · ${stayLbl}</span>
+    <span class="sep"></span>
+    ${airTotal != null ? `<span class="seg air"><span class="lb">항공</span><span class="vl">${WON(airTotal)}</span></span>` : '<span class="seg air"><span class="lb">항공</span><span class="vl" style="color:var(--text3)">—</span></span>'}
+    ${camTotal != null ? `<span class="seg cam"><span class="lb">카멜리아</span><span class="vl">${WON(camTotal)}</span></span>` : ''}
+    ${recTotal ? `<span class="seg rec"><span class="lb">추천</span><span class="vl">${WON(recTotal)}</span></span>` : ''}
+    ${deltaHtml}`;
+  return bar;
+}
+
 // ══════════════════════════════════════════════════════════════════
 //  캘린더 렌더 — 편도: 방향 탭 / 왕복: 좌우 2 패널
 // ══════════════════════════════════════════════════════════════════
@@ -1516,6 +1582,12 @@ function renderCalendar() {
     months.push(new Date(cursor));
     cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
   }
+  // ── 왕복 통합운임 요약 바 ── (캘린더 상단 상시 노출, 왕복 모드만)
+  if (state.settings.tripType === 'round' && state.rtDepart && state.rtReturn) {
+    const totalBar = _buildRtTotalBar();
+    if (totalBar) wrap.appendChild(totalBar);
+  }
+
   // 편도·왕복 모두 동일 레이아웃 : 방향 탭 + 단일 캘린더 영역 (4개월 2×2)
   // 왕복 모드에선 depart 방향을 왼쪽 탭으로 — originSide 에 따라 순서 뒤집음.
   const tabsBar = document.createElement('div');
