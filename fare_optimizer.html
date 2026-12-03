@@ -1479,7 +1479,10 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
     const todayDot = (dd.getTime() === today.getTime()) ? '<span class="today-dot"></span>' : '';
     const dowCls = dow === 0 ? ' sun' : dow === 6 ? ' sat' : '';
     if (invalidReturn) cell.classList.add('past');   // 재사용 : opacity .25 + not-allowed
-    const clickable = inR && !past && dat && !invalidReturn;
+    // 클릭 가능 조건 : 범위 내 · 미래 · (항공 OR 카멜리아 데이터 있음) · 유효 반환일
+    const camBucketClick = dir.key === 'ret' ? 'camellia_ret' : 'camellia';
+    const hasCamClick = state.data[camBucketClick] && state.data[camBucketClick][dStr];
+    const clickable = inR && !past && (dat || hasCamClick) && !invalidReturn;
 
     if (dat && inR) {
       const bp = basePrice(dat);
@@ -1507,8 +1510,25 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
          <div class="ferry" ${interpStyle}><span class="lbl">추천</span><span class="val">${WON_MAN(dat.ferryRec)}</span><span class="k">${abbrUnit()}</span></div>
          ${flightsCnt ? `<div class="cnt" ${interpStyle}>${flightsCnt}편</div>` : ''}`;
     } else if (inR && !past) {
-      cell.classList.add('loading');
-      cell.innerHTML = `<div class="d${dowCls}">${d}${todayDot}</div>`;
+      // SerpApi 데이터 없음 — Camellia 라도 있으면 그걸로 셀 구성
+      const camBucketName2 = dir.key === 'ret' ? 'camellia_ret' : 'camellia';
+      const cam2 = (state.settings.currency === 'KRW' && state.data[camBucketName2])
+                     ? state.data[camBucketName2][dStr] : null;
+      const cv2 = camView(cam2);
+      if (cv2) {
+        const camStyle2 = cv2.soldOut ? 'style="opacity:.6"' : '';
+        cell.innerHTML =
+          `<div class="d${dowCls}">${d}${todayDot}</div>
+           <div class="air-row" style="opacity:.45"><span class="lbl">항공</span><span class="val" style="color:var(--text3)">—</span></div>
+           <div class="cam-row" ${camStyle2}>
+             <span class="lbl">카멜리아</span>
+             <span class="val">${WON_MAN(cv2.price)}</span>
+             <span class="k">${abbrUnit()}${cv2.soldOut ? ' 매진' : ''}</span>
+           </div>`;
+      } else {
+        cell.classList.add('loading');
+        cell.innerHTML = `<div class="d${dowCls}">${d}${todayDot}</div>`;
+      }
     } else {
       cell.innerHTML = `<div class="d${dowCls}">${d}${todayDot}</div>`;
     }
@@ -1655,7 +1675,35 @@ function populateModal(dStr, dirKey) {
   const title = `${dirInfo.route} · ${dd.getFullYear()}년 ${dd.getMonth()+1}월 ${dd.getDate()}일 (${DOW[dd.getDay()]})`;
   document.getElementById('modalTitle').textContent = title;
   const body = document.getElementById('modalBody');
+  // SerpApi 데이터 없을 때 — Camellia 라도 있으면 카멜리아 섹션만이라도 노출
   if (!d) {
+    const camBucket = dirKey === 'ret' ? 'camellia_ret' : 'camellia';
+    const camOnly = (state.settings.currency === 'KRW' && state.data[camBucket])
+                      ? state.data[camBucket][dStr] : null;
+    const cvOnly = camView(camOnly);
+    if (cvOnly) {
+      document.getElementById('modalSub').innerHTML =
+        `<span style="color:var(--warn)">항공 데이터 없음 (SerpApi 쿼터 소진 등)</span>`;
+      const planRows = (camOnly.plans || []).map(p => `
+        <div class="row">
+          <div class="nm">${p.name || '—'}</div>
+          <div class="pr ${p.available ? '' : 'na'}">${p.price ? p.price.toLocaleString('ko-KR') + '원' : '—'}</div>
+          <div class="st ${p.available ? '' : 'na'}">${p.available ? '예약 가능' : (p.note || '예약 불가')}</div>
+        </div>`).join('');
+      const dirSfx = dirKey === 'ret' ? ' · 오는편 FUK→PUS' : ' · 가는편 PUS→FUK';
+      body.innerHTML = `
+        <div class="cam-box">
+          <div class="cam-head">
+            <span class="nm">카멜리아</span>
+            <span class="sub">뉴카멜리아호${dirSfx}</span>
+            <span class="min">${cvOnly.price.toLocaleString('ko-KR')}<span class="u">원 ${cvOnly.soldOut ? '(전 등급 매진)' : '최저'}</span></span>
+          </div>
+          <div class="cam-grid">
+            ${planRows || '<div class="empty-hint" style="grid-column:1/-1">등급 데이터 없음</div>'}
+          </div>
+        </div>`;
+      return;
+    }
     document.getElementById('modalSub').textContent = '데이터 없음';
     body.innerHTML = '<div class="empty-hint">해당일 데이터 없음</div>';
     return;
