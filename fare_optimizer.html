@@ -118,6 +118,12 @@
   }
   .dir-tabs button:hover { color:var(--text); background:rgba(74,158,255,0.06); }
   .dir-tabs button.on { color:var(--accent); border-bottom-color:var(--accent); }
+  /* 왕복 탭 잠금 — 한쪽만 설정됐을 때 그 쪽은 못 누름 (반대쪽 유도) */
+  .dir-tabs button.rt-locked {
+    opacity:.35; cursor:not-allowed;
+    text-decoration:line-through; text-decoration-color:var(--text3);
+  }
+  .dir-tabs button.rt-locked:hover { background:transparent; color:var(--text2); }
   /* 왕복 진행 상태 — 완료된 탭은 muted, 대기 중인 탭은 강조 */
   .dir-tabs button.rt-completed { opacity:.55; }
   .dir-tabs button.rt-completed:hover { opacity:.75; }
@@ -177,8 +183,13 @@
   }
   .rt-ctx-menu button:hover { background:rgba(74,158,255,0.1); color:var(--accent); }
   .rt-ctx-menu button .dot { display:inline-block; width:8px; height:8px; border-radius:50%; }
+  .rt-ctx-menu button.rt-ctx-clear {
+    border-top:1px solid var(--border); margin-top:4px; padding-top:7px;
+    color:var(--red);
+  }
+  .rt-ctx-menu button.rt-ctx-clear:hover { background:rgba(231,76,60,0.12); color:var(--red); }
   .rt-ctx-menu button.rt-ctx-cancel {
-    color:var(--text3); border-top:1px solid var(--border); margin-top:4px; padding-top:7px;
+    color:var(--text3);
   }
 
   /* 왕복 모드 조합 총액 요약 바 — 캘린더 상단 상시 노출 */
@@ -268,6 +279,18 @@
   .cell .cam-row .lbl { font-size:9px; color:#c4a572; font-weight:600; letter-spacing:.2px; }
   .cell .cam-row .val { font-weight:600; }
   .cell .cam-row .k   { font-size:9px; color:#8a7555; font-weight:400; }
+  /* 카멜리아 운임+부대 breakdown subline */
+  .cell .cam-sub {
+    font-size:8.5px; color:#8a7555; margin-top:-1px; letter-spacing:.1px;
+    line-height:1.25; font-variant-numeric:tabular-nums;
+  }
+  /* 왕복 선택 셀 역할 뱃지 — '가는날' / '오는날' */
+  .cell .role-badge {
+    display:inline-block; font-size:9px; font-weight:800; letter-spacing:.3px;
+    padding:1px 6px; border-radius:7px; margin-left:4px; vertical-align:1px;
+  }
+  .cell .role-badge.depart { background:var(--low);  color:#0a1f0f; }
+  .cell .role-badge.return { background:var(--mid);  color:#2a1e0a; }
   /* 추천 페리 운임 : 큰 수 — 주된 숫자 */
   .cell .ferry { display:flex; align-items:baseline; gap:3px; margin-top:2px;
                  font-variant-numeric:tabular-nums; letter-spacing:-.3px; }
@@ -678,6 +701,9 @@
   </button>
   <button class="rt-ctx-return" onclick="rtCtxSetReturn()">
     <span class="dot" style="background:var(--mid)"></span>오는편으로 설정
+  </button>
+  <button class="rt-ctx-clear" onclick="rtCtxClearAll()">
+    <span class="dot" style="background:var(--red)"></span>전부 해제
   </button>
   <button class="rt-ctx-cancel" onclick="rtCtxClose()">취소</button>
 </div>
@@ -1873,9 +1899,18 @@ function renderCalendar() {
     }
     btn.innerHTML = `${roleTag}<b>${dir.nm}</b><span class="dir-sub-mono">${dir.from} → ${dir.to}</span>`;
     if (dir.key === state.activeDir) btn.classList.add('on');
-    btn.onclick = () => setActiveDir(dir.key);
+    // 왕복 모드 : 한쪽만 세팅된 경우 그 쪽 탭 잠금 (반대쪽 선택 유도)
+    if (isRoundTabs && rtTabLocked(dir.key)) btn.classList.add('rt-locked');
+    btn.onclick = () => {
+      if (btn.classList.contains('rt-locked')) return;
+      setActiveDir(dir.key);
+    };
     tabsBar.appendChild(btn);
   });
+  // 현재 activeDir 가 잠긴 상태면 반대 탭으로 강제 전환 (렌더 전 안전장치)
+  if (isRoundTabs && rtTabLocked(state.activeDir)) {
+    state.activeDir = state.activeDir === DIRECTIONS[0].key ? DIRECTIONS[1].key : DIRECTIONS[0].key;
+  }
   wrap.appendChild(tabsBar);
   const activeDir = orderedDirs.find(d => d.key === state.activeDir) || orderedDirs[0];
   const sec = document.createElement('div');
@@ -2003,31 +2038,46 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
         let camRowRt = '';
         if (camRtTotal != null) {
           const camStyle = camRtSoldOut ? 'style="opacity:.6"' : '';
+          const camFareSum = (depCv.price + cv.price);
+          const feeTotal = camFeesPerAdult(departDir()) + camFeesPerAdult(returnDir());
           camRowRt = `<div class="cam-row" ${camStyle}>
                         <span class="lbl">왕복카</span>
                         <span class="val">${WON_MAN(camRtTotal)}</span>
                         <span class="k">${abbrUnit()}${camRtSoldOut ? ' 매진' : ''}</span>
-                      </div>`;
+                      </div>
+                      <div class="cam-sub" ${camStyle}>운임 ${WON_MAN(camFareSum)} + 부대 ${WON_MAN(feeTotal)}</div>`;
         }
+        // 오는날 뱃지 — 이 셀이 선택된 return 이면
+        const isReturnCell = state.rtReturn && state.rtReturn.date === dStr;
+        const roleBadge = isReturnCell ? '<span class="role-badge return">오는날</span>' : '';
         cell.classList.add('rt-sum-view');
         cell.innerHTML =
-          `<div class="d${dowCls}" ${interpStyle}>${d}${todayDot}${interp}<span class="lv ${dat.level}"></span></div>
+          `<div class="d${dowCls}" ${interpStyle}>${d}${todayDot}${interp}${roleBadge}<span class="lv ${dat.level}"></span></div>
            <div class="air-row" ${interpStyle}><span class="lbl">왕복항</span><span class="val">${airRtTotal != null ? WON_MAN(airRtTotal) : '—'}${abbrUnit()}</span></div>
            ${camRowRt}
            <div class="ferry" ${interpStyle}><span class="lbl">추천</span><span class="val">${WON_MAN((depData && depData.ferryRec || 0) + (dat.ferryRec || 0))}</span><span class="k">${abbrUnit()}</span></div>`;
       } else {
-        // 편도 또는 왕복 가는편 — 기존 편도 가격 표시
+        // 편도 또는 왕복 가는편 — 편도 가격 + 부대비용 breakdown subline
         let camRow = '';
         if (cv) {
+          const feeAmt = camFeesPerAdult(dir.key);
+          const total = camFullPrice(cv.price, dir.key);
           const camStyle = cv.soldOut ? 'style="opacity:.6"' : '';
           camRow = `<div class="cam-row" ${camStyle}>
                       <span class="lbl">카멜리아</span>
-                      <span class="val">${WON_MAN(camFullPrice(cv.price, dir.key))}</span>
+                      <span class="val">${WON_MAN(total)}</span>
                       <span class="k">${abbrUnit()}${cv.soldOut ? ' 매진' : ''}</span>
-                    </div>`;
+                    </div>
+                    <div class="cam-sub" ${camStyle}>운임 ${WON_MAN(cv.price)} + 부대 ${WON_MAN(feeAmt)}</div>`;
         }
+        // 왕복 모드 : 선택된 가는날 / 오는날 셀에 뱃지 표기
+        const isDepartCell = isRoundMode && dir.key === departDir() && state.rtDepart && state.rtDepart.date === dStr;
+        const isReturnCell = isRoundMode && dir.key === returnDir() && state.rtReturn && state.rtReturn.date === dStr;
+        const roleBadge = isDepartCell ? '<span class="role-badge depart">가는날</span>'
+                        : isReturnCell ? '<span class="role-badge return">오는날</span>'
+                        : '';
         cell.innerHTML =
-          `<div class="d${dowCls}" ${interpStyle}>${d}${todayDot}${interp}<span class="lv ${dat.level}"></span></div>
+          `<div class="d${dowCls}" ${interpStyle}>${d}${todayDot}${interp}${roleBadge}<span class="lv ${dat.level}"></span></div>
            <div class="air-row" ${interpStyle}><span class="lbl">항공</span><span class="val">${WON_MAN(bp)}${abbrUnit()}</span></div>
            ${camRow}
            <div class="ferry" ${interpStyle}><span class="lbl">추천</span><span class="val">${WON_MAN(dat.ferryRec)}</span><span class="k">${abbrUnit()}</span></div>
@@ -2105,16 +2155,28 @@ function rtCtxClose() {
   const m = document.getElementById('rtCtxMenu');
   if (m) m.classList.remove('open');
 }
+// 탭 잠금 상태 — depart·return 상태에 따라 자유/잠금 결정
+//   둘 다 미설정 or 둘 다 설정 → 자유 (둘 다 활성)
+//   한쪽만 설정 → 그 쪽 탭 잠금, 반대쪽만 활성 (다음 선택 유도)
+function rtTabLocked(dirKey) {
+  const dep = !!state.rtDepart, ret = !!state.rtReturn;
+  if ((dep && ret) || (!dep && !ret)) return false;
+  if (dep && !ret) return dirKey === departDir();
+  if (!dep && ret) return dirKey === returnDir();
+  return false;
+}
+
 function rtCtxSetDepart() {
   const menu = document.getElementById('rtCtxMenu');
   const dStr = menu && menu.dataset.date;
   if (!dStr) return;
   state.rtDepart = { date: dStr };
-  // return 이 depart 이전·동일이면 depart+2일로 임시 보정
-  if (!state.rtReturn || PARSE_DATE(state.rtReturn.date) <= PARSE_DATE(dStr)) {
-    const r = new Date(PARSE_DATE(dStr).getTime() + 2 * DAY_MS);
-    state.rtReturn = { date: FMT_DATE(r) };
+  // return 이 depart 이전·동일이면 무효화 (사용자가 다음 단계로 명시적 선택)
+  if (state.rtReturn && PARSE_DATE(state.rtReturn.date) <= PARSE_DATE(dStr)) {
+    state.rtReturn = null;
   }
+  // 아직 return 안 되어 있으면 → 자동으로 오는편 탭 전환
+  if (!state.rtReturn) state.activeDir = returnDir();
   rtCtxClose();
   renderCalendar();
   renderDetail();
@@ -2128,6 +2190,15 @@ function rtCtxSetReturn() {
     return;
   }
   state.rtReturn = { date: dStr };
+  // 아직 depart 안 되어 있으면 → 자동으로 가는편 탭 전환
+  if (!state.rtDepart) state.activeDir = departDir();
+  rtCtxClose();
+  renderCalendar();
+  renderDetail();
+}
+function rtCtxClearAll() {
+  state.rtDepart = null;
+  state.rtReturn = null;
   rtCtxClose();
   renderCalendar();
   renderDetail();
