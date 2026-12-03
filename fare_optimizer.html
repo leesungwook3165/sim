@@ -932,10 +932,7 @@ function loadSettings() {
   let s;
   try { s = Object.assign(defaults, JSON.parse(localStorage.getItem('fareOptSettings') || '{}')); }
   catch(_) { s = defaults; }
-  // 레거시 저장값 정규화 — 로드 즉시 교정
-  const validCamClass = typeof CAM_CLASS_OPTIONS !== 'undefined'
-    && CAM_CLASS_OPTIONS.some(o => o.key === s.camClass);
-  if (typeof CAM_CLASS_OPTIONS !== 'undefined' && !validCamClass) s.camClass = '2등일반실';
+  // includeCamFees 타입만 여기서 정규화 (CAM_CLASS_OPTIONS 는 TDZ 라 init 블록에서 처리)
   if (typeof s.includeCamFees !== 'boolean') s.includeCamFees = true;
   return s;
 }
