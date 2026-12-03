@@ -1882,6 +1882,14 @@ function _buildRtTotalBar() {
   const dd1 = PARSE_DATE(dStr1), dd2 = PARSE_DATE(dStr2);
   const stayLbl = `${stayNightsFromSel()}박`;
 
+  // 카멜리아 breakdown (왕복 운임 + 부대비용 합 분리) — 체크 ON 시
+  let camBreakdown = '';
+  if (camTotal != null && state.settings.includeCamFees && cam1 && cam2) {
+    const fareSum = cam1.price + cam2.price;
+    const feeSum = camFeesPerAdult(departDir()) + camFeesPerAdult(returnDir());
+    camBreakdown = ` <span style="color:var(--text3);font-size:10px">(운임 ${fareSum.toLocaleString('ko-KR')} + 부대 ${feeSum.toLocaleString('ko-KR')})</span>`;
+  }
+
   // 델타 (카멜리아 vs 항공)
   let deltaHtml = '';
   if (airTotal && camTotal) {
@@ -1899,7 +1907,7 @@ function _buildRtTotalBar() {
     <span class="dates"><b>${fmtD(dd1)}</b> → <b>${fmtD(dd2)}</b> · ${stayLbl}</span>
     <span class="sep"></span>
     ${airTotal != null ? `<span class="seg air"><span class="lb">항공</span><span class="vl">${WON(airTotal)}</span></span>` : '<span class="seg air"><span class="lb">항공</span><span class="vl" style="color:var(--text3)">—</span></span>'}
-    ${camTotal != null ? `<span class="seg cam"><span class="lb">카멜리아</span><span class="vl">${WON(camTotal)}</span></span>` : ''}
+    ${camTotal != null ? `<span class="seg cam"><span class="lb">카멜리아</span><span class="vl">${WON(camTotal)}</span>${camBreakdown}</span>` : ''}
     ${recTotal ? `<span class="seg rec"><span class="lb">추천</span><span class="vl">${WON(recTotal)}</span></span>` : ''}
     ${deltaHtml}`;
   return bar;
@@ -2510,12 +2518,25 @@ function populateModal(dStr, dirKey) {
     const headPrice = (isRoundMode && rtTotal)
       ? `${rtTotal.toLocaleString('ko-KR')}<span class="u">원 왕복합산${feeSfx}</span>`
       : `${cvFull.toLocaleString('ko-KR')}<span class="u">원 ${cv.soldOut ? '(전 등급 매진)' : '최저'}${feeSfx}</span>`;
-    // depart 가격 / return 가격 — isClickDepart 기준 (부대비용 포함 반영)
+    // depart/return — isClickDepart 기준 (각 leg 의 total + fare 분리)
     const departPrice = isClickDepart ? cvFull : (otherCamFull != null ? otherCamFull : 0);
     const returnPrice = isClickDepart ? (otherCamFull != null ? otherCamFull : 0) : cvFull;
-    const rtSubline = (isRoundMode && otherCam)
-      ? `<div class="cam-rt-sub">가는 <b>${departPrice.toLocaleString('ko-KR')}</b>원 + 오는 <b>${returnPrice.toLocaleString('ko-KR')}</b>원 · 카멜리아는 왕복 번들 할인 없음 (편도×2)</div>`
-      : '';
+    const departFare = isClickDepart ? cv.price : (otherCam ? otherCam.price : 0);
+    const returnFare = isClickDepart ? (otherCam ? otherCam.price : 0) : cv.price;
+    const departFees = camFeesPerAdult(departDir());
+    const returnFees = camFeesPerAdult(returnDir());
+    let rtSubline = '';
+    if (isRoundMode && otherCam) {
+      if (state.settings.includeCamFees) {
+        rtSubline = `<div class="cam-rt-sub">
+          가는 <b>${departPrice.toLocaleString('ko-KR')}</b>원 (운임 ${departFare.toLocaleString('ko-KR')} + 부대 ${departFees.toLocaleString('ko-KR')})
+          + 오는 <b>${returnPrice.toLocaleString('ko-KR')}</b>원 (운임 ${returnFare.toLocaleString('ko-KR')} + 부대 ${returnFees.toLocaleString('ko-KR')})
+          · 왕복 번들 할인 없음
+        </div>`;
+      } else {
+        rtSubline = `<div class="cam-rt-sub">가는 <b>${departPrice.toLocaleString('ko-KR')}</b>원 + 오는 <b>${returnPrice.toLocaleString('ko-KR')}</b>원 · 카멜리아는 왕복 번들 할인 없음 (편도×2)</div>`;
+      }
+    }
 
     camSection = `
       <div class="cam-box">
