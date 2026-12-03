@@ -118,6 +118,19 @@
   }
   .dir-tabs button:hover { color:var(--text); background:rgba(74,158,255,0.06); }
   .dir-tabs button.on { color:var(--accent); border-bottom-color:var(--accent); }
+  /* 왕복 진행 상태 — 완료된 탭은 muted, 대기 중인 탭은 강조 */
+  .dir-tabs button.rt-completed { opacity:.55; }
+  .dir-tabs button.rt-completed:hover { opacity:.75; }
+  .dir-tabs button.rt-pending.on { background:rgba(243,156,18,0.08); }
+  .rt-role { font-size:11px; font-weight:700; letter-spacing:.3px; }
+  .rt-role.done { color:var(--accent2); }
+  .rt-role.depart-pending { color:var(--low); }
+  .rt-role.return-pending { color:var(--mid); animation:pulseGlow 1.4s infinite; }
+  .rt-done-date { font-size:10.5px; color:var(--text3); font-family:monospace; margin-left:-4px; }
+  @keyframes pulseGlow {
+    0%,100% { text-shadow:0 0 0 rgba(243,156,18,0); }
+    50%     { text-shadow:0 0 8px rgba(243,156,18,0.6); }
+  }
   .dir-tabs button .dir-sub-mono { font-size:11px; color:var(--text3); font-family:monospace; font-weight:400; }
   .dir-tabs button.on .dir-sub-mono { color:var(--accent); opacity:.75; }
   /* 각 방향당 4개월을 2x2 그리드로 */
@@ -1807,10 +1820,38 @@ function renderCalendar() {
     : DIRECTIONS;
   orderedDirs.forEach(dir => {
     const btn = document.createElement('button');
-    const rtTag = isRoundTabs
-      ? `<span class="dir-sub-mono" style="color:${dir.key === departDir() ? 'var(--low)' : 'var(--mid)'};font-weight:600">${dir.key === departDir() ? '가는편' : '오는편'}</span> `
-      : '';
-    btn.innerHTML = `${rtTag}<b>${dir.nm}</b><span class="dir-sub-mono">${dir.from} → ${dir.to}</span>`;
+    const isDepartTab = dir.key === departDir();
+    const isReturnTab = dir.key === returnDir();
+    // 왕복 모드 상태별 뱃지 결정
+    //   depart 미세팅 : 가는편 ⬤, 오는편 상관없음
+    //   depart 세팅 완료 : 가는편 '✓ 날짜' (muted), 오는편 '← 선택해주세요' (강조)
+    //   return 세팅 완료 : 둘 다 '✓ 날짜'
+    let roleTag = '';
+    let hint = '';
+    if (isRoundTabs) {
+      if (isDepartTab) {
+        if (state.rtDepart) {
+          const dd = PARSE_DATE(state.rtDepart.date);
+          roleTag = `<span class="rt-role done">✓ 가는편</span> <span class="rt-done-date">${dd.getMonth()+1}.${dd.getDate()}</span>`;
+          btn.classList.add('rt-completed');
+        } else {
+          roleTag = `<span class="rt-role depart-pending">● 가는편</span>`;
+          btn.classList.add('rt-pending');
+        }
+      } else if (isReturnTab) {
+        if (state.rtReturn && state.rtDepart) {
+          const dd = PARSE_DATE(state.rtReturn.date);
+          roleTag = `<span class="rt-role done">✓ 오는편</span> <span class="rt-done-date">${dd.getMonth()+1}.${dd.getDate()}</span>`;
+          btn.classList.add('rt-completed');
+        } else if (state.rtDepart) {
+          roleTag = `<span class="rt-role return-pending">← 오는편 선택</span>`;
+          btn.classList.add('rt-pending');
+        } else {
+          roleTag = `<span class="rt-role">● 오는편</span>`;
+        }
+      }
+    }
+    btn.innerHTML = `${roleTag ? roleTag + ' ' : ''}<b>${dir.nm}</b><span class="dir-sub-mono">${dir.from} → ${dir.to}</span>`;
     if (dir.key === state.activeDir) btn.classList.add('on');
     btn.onclick = () => setActiveDir(dir.key);
     tabsBar.appendChild(btn);
