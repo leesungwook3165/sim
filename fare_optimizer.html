@@ -926,7 +926,7 @@ function loadSettings() {
     travelClass:1, adults:1, children:0,
     tripType:'oneway', stayNights:2,            // 'oneway' | 'round', 체류일
     originSide:'PUS',                           // 왕복 출발지 'PUS' | 'FUK' (가는편 시작점)
-    camClass:'2등실',                            // 카멜리아 등급 (셀 표시용). 2등실/1등실/특등실 3-category.
+    camClass:'2등일반실',                        // 카멜리아 등급 (셀 표시용). 기본 가장 낮은 등급.
     includeCamFees:true,                        // 카멜리아 가격에 부대비용 (유류·출국세·터미널) 합산 (default ON)
   };
   try { return Object.assign(defaults, JSON.parse(localStorage.getItem('fareOptSettings') || '{}')); }
@@ -987,9 +987,9 @@ function applySettingsToUI() {
         camSel.appendChild(opt);
       });
     }
-    // 기존 localStorage 에 레거시 키 ('2등일반실' 등) 저장돼 있으면 default 로 fallback
+    // 레거시 키 ('2등실' 등 3-category 임시값) 저장돼 있으면 default 로 fallback
     const valid = CAM_CLASS_OPTIONS.some(o => o.key === state.settings.camClass);
-    if (!valid) state.settings.camClass = '2등실';
+    if (!valid) state.settings.camClass = '2등일반실';
     camSel.value = state.settings.camClass;
   }
   // 부대비용 체크박스 동기화 (default ON)
@@ -1661,22 +1661,24 @@ function camFeesPerAdult(dirKey) {
   const side = dirKey === 'ret' ? CAM_FEES.rt : CAM_FEES.ow;
   return (side.deptax || 0) + (side.fuel || 0) + (side.fund || 0) + (side.term || 0);
 }
-// 토글(default ON) 이 켜져 있으면 운임+부대비용, 꺼지면 운임만. koreaferry 공식 예약 총액 반영.
+// 토글(default ON) : 명시적으로 false 로 꺼진 경우만 운임만, 그 외(true·undefined)
+// 는 운임+부대비용. 체크박스 UI 의 '!== false' 동기화 기준과 일치.
 function camFullPrice(price, dirKey) {
   if (!price) return price;
-  return state.settings.includeCamFees ? price + camFeesPerAdult(dirKey) : price;
+  return state.settings.includeCamFees !== false ? price + camFeesPerAdult(dirKey) : price;
 }
 
-// Camellia 등급 분류 — 3-category + 전체.
-//   2등실 (default) : 일반실 + 침대실
-//   1등실 : 2인실 + 4인실 + 5인 화실
-//   특등실 : 특등실(1·2·3인) + 특별실
-//   전체 : 모든 변종
+// Camellia 등급 분류 — 7종 세부 + 전체.
+// 같은 등급 내 실속Ⅰ/Ⅱ/Ⅲ 변종 가격차는 stats 저/평/고 로 노출.
 const CAM_CLASS_OPTIONS = [
-  { key:'2등실',   label:'2등실',   pat: /2\s*등\s*(?:일반실|침대실)/ },
-  { key:'1등실',   label:'1등실',   pat: /1\s*등\s*(?:[0-9\s]*)(?:인실|화실)/ },
-  { key:'특등실',  label:'특등실',  pat: /특등실|특별실/ },
-  { key:'전체',    label:'전체',    pat: /./ },
+  { key:'2등일반실',    label:'2등 일반실',    pat: /2\s*등\s*일반실/ },
+  { key:'2등침대실',    label:'2등 침대실',    pat: /2\s*등\s*침대실/ },
+  { key:'1등2인실',     label:'1등 2인실',     pat: /1\s*등\s*2\s*인실/ },
+  { key:'1등4인실',     label:'1등 4인실',     pat: /1\s*등\s*4\s*인실/ },
+  { key:'1등5인화실',   label:'1등 5인 화실',  pat: /1\s*등\s*5\s*인\s*화실/ },
+  { key:'특등실',       label:'특등실',        pat: /특등실/ },
+  { key:'특별실',       label:'특별실',        pat: /특별실/ },
+  { key:'전체',         label:'전체',          pat: /./ },
 ];
 // 지정 등급의 특정일 대표가 (최저) — camStatsForClass 사용
 function camPriceForClass(dayCam, camClassKey) {
