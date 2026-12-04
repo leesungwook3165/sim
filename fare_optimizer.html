@@ -2313,17 +2313,24 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
       const camBucketName2 = dir.key === 'ret' ? 'camellia_ret' : 'camellia';
       const cam2 = (state.settings.currency === 'KRW' && state.data[camBucketName2])
                      ? state.data[camBucketName2][dStr] : null;
-      const cv2 = camView(cam2);
+      // 선택 등급 우선. 해당 등급 변종 없으면 전 등급 최저 (camView) 로 fallback.
+      const cv2cls = camPriceForClass(cam2, state.settings.camClass);
+      const cv2 = cv2cls || camView(cam2);
       if (cv2) {
         const camStyle2 = cv2.soldOut ? 'style="opacity:.6"' : '';
+        const feeAmt2 = camFeesPerAdult(dir.key);
+        const total2 = camFullPrice(cv2.price, dir.key);
+        const camSub2 = state.settings.includeCamFees !== false
+          ? `<div class="cam-sub" ${camStyle2}>운임 <b>${WON_MAN(cv2.price)}</b> + 부대 <b>${WON_MAN(feeAmt2)}</b></div>`
+          : '';
         cell.innerHTML =
           `<div class="d${dowCls}">${d}${todayDot}</div>
            <div class="air-row" style="opacity:.45"><span class="lbl">항공</span><span class="val" style="color:var(--text3)">—</span></div>
            <div class="cam-row" ${camStyle2}>
              <span class="lbl">카멜리아</span>
-             <span class="val">${WON_MAN(cv2.price)}</span>
+             <span class="val">${WON_MAN(total2)}</span>
              <span class="k">${abbrUnit()}${cv2.soldOut ? ' 매진' : ''}</span>
-           </div>`;
+           </div>${camSub2}`;
       } else {
         cell.classList.add('loading');
         cell.innerHTML = `<div class="d${dowCls}">${d}${todayDot}</div>`;
