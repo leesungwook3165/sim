@@ -70,7 +70,9 @@
   .toolbar .class-pick .fee-chk {
     display:inline-flex; align-items:center; gap:4px; padding:0 10px 0 8px;
     border-left:1px solid var(--border); cursor:pointer; font-size:11px; color:var(--text2);
+    white-space:nowrap; flex-shrink:0;
   }
+  .toolbar .class-pick .fee-chk span { white-space:nowrap; }
   .toolbar .class-pick .fee-chk input { accent-color:var(--accent); cursor:pointer; }
   .toolbar .class-pick .fee-chk:hover { color:var(--accent); }
   /* 부대비용 상세 정보 버튼 + 팝오버 */
@@ -1845,9 +1847,19 @@ const CAM_CLASS_OPTIONS = [
 function camPriceForClass(dayCam, camClassKey) {
   const s = camStatsForClass(dayCam, camClassKey);
   if (!s) return null;
-  // basis (최저/평균/최고) 는 onlyAvailable 토글과 독립 — camStatsForClass 가
-  // 이미 avail/matched 중 적절한 basis 로 min/avg/max 산정해 돌려줌.
   const b = state.settings.basis || 'min';
+  // 특수 케이스 : '전체' + 평균 → 2등 60k ~ 특등 200k 전부 평균하면 125k 같은
+  // 비현실적 값. 대신 각 등급별 avg 중 최저 (가장 싼 등급의 대표가) 반환.
+  if (camClassKey === '전체' && b === 'avg') {
+    const perClassAvgs = CAM_CLASS_OPTIONS
+      .filter(o => o.key !== '전체')
+      .map(o => camStatsForClass(dayCam, o.key))
+      .filter(x => x && Number.isFinite(x.avg))
+      .map(x => x.avg);
+    if (perClassAvgs.length) {
+      return { price: Math.min(...perClassAvgs), soldOut: s.soldOut };
+    }
+  }
   const price = (s[b] != null) ? s[b] : s.min;
   return { price, soldOut: s.soldOut };
 }
@@ -2113,13 +2125,19 @@ function _buildRtTotalBar() {
   const dd1 = PARSE_DATE(dStr1), dd2 = PARSE_DATE(dStr2);
   const stayLbl = `${stayNightsFromSel()}박`;
 
-  // 카멜리아 breakdown — 운임 합계 + 부대비용 합계 (상세 분해는 모달에서)
+  // 카멜리아 breakdown — 합계 1줄 + 가는편/오는편 2줄 세로 스택
   let camBreakdown = '';
+  let camSubLines = '';
   if (camTotal != null && state.settings.includeCamFees !== false && cam1 && cam2) {
     const fareSum = cam1.price + cam2.price;
-    const feeSum = camFeesPerAdult(departDir()) + camFeesPerAdult(returnDir());
+    const feeDep = camFeesPerAdult(departDir());
+    const feeRet = camFeesPerAdult(returnDir());
+    const feeSum = feeDep + feeRet;
     const KRW = n => (n || 0).toLocaleString('ko-KR');
     camBreakdown = ` <span style="color:var(--text3);font-size:10px">(운임 ${KRW(fareSum)}원 + 부대비용 ${KRW(feeSum)}원)</span>`;
+    camSubLines =
+      `<span class="cam-sub-line"><span class="side">가는편</span>운임 <b>${KRW(cam1.price)}원</b> + 부대비용 <b>${KRW(feeDep)}원</b></span>` +
+      `<span class="cam-sub-line"><span class="side">오는편</span>운임 <b>${KRW(cam2.price)}원</b> + 부대비용 <b>${KRW(feeRet)}원</b></span>`;
   }
 
   // 델타 (카멜리아 vs 항공)
@@ -2139,7 +2157,7 @@ function _buildRtTotalBar() {
     <span class="dates"><b>${fmtD(dd1)}</b> → <b>${fmtD(dd2)}</b> · ${stayLbl}</span>
     <span class="sep"></span>
     ${airTotal != null ? `<span class="seg air"><span class="lb">항공</span><span class="vl">${WON(airTotal)}</span></span>` : '<span class="seg air"><span class="lb">항공</span><span class="vl" style="color:var(--text3)">—</span></span>'}
-    ${camTotal != null ? `<span class="seg cam"><span class="lb">카멜리아</span><span class="vl">${WON(camTotal)}</span>${(cam1 && cam1.soldOut) || (cam2 && cam2.soldOut) ? ' <span style="color:#d47070;font-size:10px;font-weight:600">· 매진 포함</span>' : ''}${camBreakdown}</span>` : ''}
+    ${camTotal != null ? `<span class="seg cam ${camSubLines ? 'cam-vstack' : ''}"><span class="cam-main"><span class="lb">카멜리아</span><span class="vl">${WON(camTotal)}</span>${(cam1 && cam1.soldOut) || (cam2 && cam2.soldOut) ? ' <span style="color:#d47070;font-size:10px;font-weight:600">· 매진 포함</span>' : ''}${camBreakdown}</span>${camSubLines}</span>` : ''}
     ${recTotal ? `<span class="seg rec"><span class="lb">추천</span><span class="vl">${WON(recTotal)}</span></span>` : ''}
     ${deltaHtml}`;
   return bar;
