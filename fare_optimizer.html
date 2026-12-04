@@ -1845,7 +1845,11 @@ const CAM_CLASS_OPTIONS = [
 function camPriceForClass(dayCam, camClassKey) {
   const s = camStatsForClass(dayCam, camClassKey);
   if (!s) return null;
-  return { price: s.min, soldOut: s.soldOut };
+  // basis (최저/평균/최고) 는 onlyAvailable 토글과 독립 — camStatsForClass 가
+  // 이미 avail/matched 중 적절한 basis 로 min/avg/max 산정해 돌려줌.
+  const b = state.settings.basis || 'min';
+  const price = (s[b] != null) ? s[b] : s.min;
+  return { price, soldOut: s.soldOut };
 }
 // 등급 내 저/평/고 집계 — 실속Ⅰ/Ⅱ/Ⅲ 변종 모두 합쳐 분포 산정
 function camStatsForClass(dayCam, camClassKey) {
