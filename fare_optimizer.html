@@ -264,6 +264,15 @@
   .rt-total-bar .seg .vl { font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.2px; }
   .rt-total-bar .seg.air .vl { color:#fff; font-size:13.5px; }
   .rt-total-bar .seg.cam .vl { color:#e0c89a; font-size:13.5px; }
+  /* 카멜리아 세그먼트를 세로 스택으로 — 가는편/오는편 부대비용 분해를 서브라인으로 */
+  .rt-total-bar .seg.cam.cam-vstack { flex-direction:column; align-items:flex-start; gap:1px; }
+  .rt-total-bar .seg.cam.cam-vstack .cam-main { display:inline-flex; align-items:center; gap:5px; }
+  .rt-total-bar .seg.cam.cam-vstack .cam-sub-line {
+    font-size:10px; color:var(--text3); letter-spacing:.2px;
+    font-variant-numeric:tabular-nums; padding-left:30px;
+  }
+  .rt-total-bar .seg.cam.cam-vstack .cam-sub-line .side { color:#b8956b; font-weight:600; margin-right:4px; }
+  .rt-total-bar .seg.cam.cam-vstack .cam-sub-line b { color:var(--text2); font-weight:600; }
   .rt-total-bar .seg.rec .vl { color:var(--accent); font-size:13.5px; }
   .rt-total-bar .sep { width:1px; height:14px; background:var(--border2); }
   .rt-total-bar .dates { color:var(--text2); font-variant-numeric:tabular-nums; letter-spacing:.2px; }
@@ -2093,22 +2102,23 @@ function _buildRtTotalBar() {
   const dd1 = PARSE_DATE(dStr1), dd2 = PARSE_DATE(dStr2);
   const stayLbl = `${stayNightsFromSel()}박`;
 
-  // 카멜리아 breakdown (왕복 운임 + 부대비용 항목별 분해) — 체크 ON 시
-  let camBreakdown = '';
+  // 카멜리아 breakdown — 가는편/오는편 각각 서브라인 (운임 + 부대 항목별)
+  let camSubLines = '';
   if (camTotal != null && state.settings.includeCamFees !== false && cam1 && cam2) {
-    const fareSum = cam1.price + cam2.price;
     const fees = _currentFees();
-    const deptax = (fees.ow.deptax || 0) + (fees.rt.deptax || 0);
-    const fuel   = (fees.ow.fuel   || 0) + (fees.rt.fuel   || 0);
-    const fund   = (fees.ow.fund   || 0) + (fees.rt.fund   || 0);
-    const term   = (fees.ow.term   || 0) + (fees.rt.term   || 0);
-    const KRW = n => n.toLocaleString('ko-KR');
-    const items = [`운임 ${KRW(fareSum)}`];
-    if (deptax) items.push(`세금 ${KRW(deptax)}`);
-    if (fuel)   items.push(`유류 ${KRW(fuel)}`);
-    if (term)   items.push(`터미널 ${KRW(term)}`);
-    if (fund)   items.push(`기금 ${KRW(fund)}`);
-    camBreakdown = ` <span style="color:var(--text3);font-size:10px">(${items.join(' · ')})</span>`;
+    const KRW = n => (n || 0).toLocaleString('ko-KR');
+    const sideLine = (sideName, farePrice, dirKey) => {
+      const side = dirKey === 'ret' ? fees.rt : fees.ow;
+      const feeSum = (side.deptax || 0) + (side.fuel || 0) + (side.fund || 0) + (side.term || 0);
+      const feeItems = [];
+      if (side.deptax) feeItems.push(`세금 <b>${KRW(side.deptax)}</b>`);
+      if (side.fuel)   feeItems.push(`유류 <b>${KRW(side.fuel)}</b>`);
+      if (side.term)   feeItems.push(`터미널 <b>${KRW(side.term)}</b>`);
+      if (side.fund)   feeItems.push(`기금 <b>${KRW(side.fund)}</b>`);
+      const feeTail = feeItems.length ? ` <span style="opacity:.7">(${feeItems.join(' · ')})</span>` : '';
+      return `<span class="cam-sub-line"><span class="side">${sideName}</span>운임 <b>${KRW(farePrice)}</b> + 부대 <b>${KRW(feeSum)}</b>${feeTail}</span>`;
+    };
+    camSubLines = sideLine('가는편', cam1.price, departDir()) + sideLine('오는편', cam2.price, returnDir());
   }
 
   // 델타 (카멜리아 vs 항공)
@@ -2128,7 +2138,7 @@ function _buildRtTotalBar() {
     <span class="dates"><b>${fmtD(dd1)}</b> → <b>${fmtD(dd2)}</b> · ${stayLbl}</span>
     <span class="sep"></span>
     ${airTotal != null ? `<span class="seg air"><span class="lb">항공</span><span class="vl">${WON(airTotal)}</span></span>` : '<span class="seg air"><span class="lb">항공</span><span class="vl" style="color:var(--text3)">—</span></span>'}
-    ${camTotal != null ? `<span class="seg cam"><span class="lb">카멜리아</span><span class="vl">${WON(camTotal)}</span>${(cam1 && cam1.soldOut) || (cam2 && cam2.soldOut) ? ' <span style="color:#d47070;font-size:10px;font-weight:600">· 매진 포함</span>' : ''}${camBreakdown}</span>` : ''}
+    ${camTotal != null ? `<span class="seg cam ${camSubLines ? 'cam-vstack' : ''}"><span class="cam-main"><span class="lb">카멜리아</span><span class="vl">${WON(camTotal)}</span>${(cam1 && cam1.soldOut) || (cam2 && cam2.soldOut) ? ' <span style="color:#d47070;font-size:10px;font-weight:600">· 매진 포함</span>' : ''}</span>${camSubLines}</span>` : ''}
     ${recTotal ? `<span class="seg rec"><span class="lb">추천</span><span class="vl">${WON(recTotal)}</span></span>` : ''}
     ${deltaHtml}`;
   return bar;
