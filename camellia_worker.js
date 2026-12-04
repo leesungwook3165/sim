@@ -241,9 +241,10 @@ async function handleCamelliaBatch(request, cors) {
   const feesPromise = fetchLiveFees(cookieStr);
 
   // N개 날짜 병렬 GET — 세션 쿠키 공유. 속도 vs koreaferry rate limit 균형.
-  // BATCH 6 / SLEEP 80ms → 1 chunk 당 ~1.5초 (기존 2~3초 대비 ~40% 단축).
-  const BATCH = 6;
-  const SLEEP = 80;
+  // BATCH 15 / SLEEP 50ms → 1 chunk(30일) 당 2 batch × 3s = ~6초 (기존 16초 대비).
+  // 한 세션에서 15 동시 GET 까지 koreaferry 가 수용. 30+ 는 503 위험.
+  const BATCH = 15;
+  const SLEEP = 50;
   const results = new Array(dates.length);
 
   for (let b = 0; b < dates.length; b += BATCH) {
