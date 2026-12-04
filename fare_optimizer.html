@@ -2025,8 +2025,9 @@ function _buildRtTotalBar() {
   const depDirK = departDir(), retDirK = returnDir();
   const d1 = state.data[depDirK] && state.data[depDirK][dStr1];
   const d2 = state.data[retDirK] && state.data[retDirK][dStr2];
-  const cam1 = camView(state.data[departCamBucket()] && state.data[departCamBucket()][dStr1]);
-  const cam2 = camView(state.data[returnCamBucket()] && state.data[returnCamBucket()][dStr2]);
+  // 선택 등급 기준 — camClassSel 반영. 해당 등급 변종 없으면 null (camTotal 미표시).
+  const cam1 = camPriceForClass(state.data[departCamBucket()] && state.data[departCamBucket()][dStr1], state.settings.camClass);
+  const cam2 = camPriceForClass(state.data[returnCamBucket()] && state.data[returnCamBucket()][dStr2], state.settings.camClass);
   const airTotal = (d1 && d2) ? (basePrice(d1) + basePrice(d2)) : null;
   const camTotal = (cam1 && cam2) ? (camFullPrice(cam1.price, departDir()) + camFullPrice(cam2.price, returnDir())) : null;
   const recTotal = (d1 && d2) ? ((d1.ferryRec || 0) + (d2.ferryRec || 0)) : null;
@@ -2313,9 +2314,9 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
       const camBucketName2 = dir.key === 'ret' ? 'camellia_ret' : 'camellia';
       const cam2 = (state.settings.currency === 'KRW' && state.data[camBucketName2])
                      ? state.data[camBucketName2][dStr] : null;
-      // 선택 등급 우선. 해당 등급 변종 없으면 전 등급 최저 (camView) 로 fallback.
-      const cv2cls = camPriceForClass(cam2, state.settings.camClass);
-      const cv2 = cv2cls || camView(cam2);
+      // 선택 등급 반영. 변종 없으면 "미제공" 표기 (메인 branch 와 동일 UX).
+      const cv2 = camPriceForClass(cam2, state.settings.camClass);
+      const hasCamPlans = cam2 && Array.isArray(cam2.plans) && cam2.plans.length;
       if (cv2) {
         const camStyle2 = cv2.soldOut ? 'style="opacity:.6"' : '';
         const feeAmt2 = camFeesPerAdult(dir.key);
@@ -2331,6 +2332,15 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
              <span class="val">${WON_MAN(total2)}</span>
              <span class="k">${abbrUnit()}${cv2.soldOut ? ' 매진' : ''}</span>
            </div>${camSub2}`;
+      } else if (hasCamPlans) {
+        cell.innerHTML =
+          `<div class="d${dowCls}">${d}${todayDot}</div>
+           <div class="air-row" style="opacity:.45"><span class="lbl">항공</span><span class="val" style="color:var(--text3)">—</span></div>
+           <div class="cam-row" style="opacity:.5">
+             <span class="lbl">카멜리아</span>
+             <span class="val">—</span>
+             <span class="k">${state.settings.camClass} 미제공</span>
+           </div>`;
       } else {
         cell.classList.add('loading');
         cell.innerHTML = `<div class="d${dowCls}">${d}${todayDot}</div>`;
@@ -2483,8 +2493,9 @@ function renderDetail() {
     const bp1 = basePrice(d1), bp2 = basePrice(d2);
     const total = bp1 + bp2;
     const basisKo = { min:'최저', avg:'평균', max:'최고' }[s.basis];
-    const cam1 = camView(state.data[departCamBucket()] && state.data[departCamBucket()][dStr1]);
-    const cam2 = camView(state.data[returnCamBucket()] && state.data[returnCamBucket()][dStr2]);
+    // 선택 등급 기준 — 사이드 패널도 camClassSel 반영
+    const cam1 = camPriceForClass(state.data[departCamBucket()] && state.data[departCamBucket()][dStr1], state.settings.camClass);
+    const cam2 = camPriceForClass(state.data[returnCamBucket()] && state.data[returnCamBucket()][dStr2], state.settings.camClass);
     const camTotal = (cam1 && cam2) ? (camFullPrice(cam1.price, departDir()) + camFullPrice(cam2.price, returnDir())) : null;
     host.innerHTML = `
       <div class="kv"><span class="k">가는편 (${dd1.getMonth()+1}.${dd1.getDate()})</span>
