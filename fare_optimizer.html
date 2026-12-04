@@ -671,6 +671,10 @@
           <input type="checkbox" id="camFeeChk" onchange="setIncludeCamFees(this.checked)">
           <span>부대비용</span>
         </label>
+        <label class="fee-chk" title="체크 : 예약가능한 변종만 기준으로 최저가 산정 (매진 제외). 해제 : 매진 포함 전 변종 최저가 (기본)">
+          <input type="checkbox" id="camAvailChk" onchange="setOnlyAvailable(this.checked)">
+          <span>예약가능만</span>
+        </label>
         <button type="button" class="fee-info-btn" id="camFeeInfoBtn" title="현재 적용 부대비용 상세 (성인 1인 기준)">ℹ</button>
         <div class="fee-info-pop" id="camFeeInfoPop" style="display:none"></div>
       </div>
@@ -990,12 +994,14 @@ function loadSettings() {
     originSide:'PUS',                           // 왕복 출발지 'PUS' | 'FUK' (가는편 시작점)
     camClass:'2등일반실',                        // 카멜리아 등급 (셀 표시용). 기본 가장 낮은 등급.
     includeCamFees:true,                        // 카멜리아 가격에 부대비용 (유류·출국세·터미널) 합산 (default ON)
+    onlyAvailable:false,                        // 카멜리아 가격 산정 시 예약가능 변종만 포함 (default OFF — 매진 포함)
   };
   let s;
   try { s = Object.assign(defaults, JSON.parse(localStorage.getItem('fareOptSettings') || '{}')); }
   catch(_) { s = defaults; }
-  // includeCamFees 타입만 여기서 정규화 (CAM_CLASS_OPTIONS 는 TDZ 라 init 블록에서 처리)
+  // includeCamFees·onlyAvailable 타입 정규화 (CAM_CLASS_OPTIONS 는 TDZ 라 init 블록에서 처리)
   if (typeof s.includeCamFees !== 'boolean') s.includeCamFees = true;
+  if (typeof s.onlyAvailable !== 'boolean') s.onlyAvailable = false;
   return s;
 }
 // 왕복 가는편·오는편이 어느 물리 방향(out=PUS→FUK, ret=FUK→PUS)에 매핑되는지
@@ -1061,6 +1067,9 @@ function applySettingsToUI() {
   // 부대비용 체크박스 동기화 (default ON)
   const feeChk = document.getElementById('camFeeChk');
   if (feeChk) feeChk.checked = state.settings.includeCamFees !== false;
+  // 예약가능만 체크박스 동기화 (default OFF)
+  const availChk = document.getElementById('camAvailChk');
+  if (availChk) availChk.checked = !!state.settings.onlyAvailable;
   // 부대비용 상세 버튼 — 토글 클릭 + 외부 클릭 시 닫힘
   const feeInfoBtn = document.getElementById('camFeeInfoBtn');
   if (feeInfoBtn && !feeInfoBtn._bound) {
@@ -1256,6 +1265,13 @@ function setIncludeCamFees(on) {
   renderCalendar();
   renderDetail();
   renderFeeInfoPop();
+}
+// 예약가능만 산정 토글 (default OFF) — ON 이면 매진 변종 제외, 예약 가능 변종 중에서만 최저가.
+function setOnlyAvailable(on) {
+  state.settings.onlyAvailable = !!on;
+  saveSettings();
+  renderCalendar();
+  renderDetail();
 }
 
 // 부대비용 상세 팝오버 렌더 + 토글
@@ -1822,6 +1838,18 @@ function camStatsForClass(dayCam, camClassKey) {
   const matched = dayCam.plans.filter(p => p.price && opt.pat.test(p.name || ''));
   if (!matched.length) return null;
   const avail = matched.filter(p => p.available);
+  // onlyAvailable ON : 예약가능 변종 없으면 null (산정 skip — 셀/합계 미표시)
+  //                OFF : 매진 포함 전 변종 기준 산정 (soldOut flag 로 표기만 분리)
+  if (state.settings.onlyAvailable) {
+    if (!avail.length) return null;
+    const prices = avail.map(p => p.price).sort((a, b) => a - b);
+    const sum = prices.reduce((a, b) => a + b, 0);
+    return {
+      min: prices[0], max: prices[prices.length - 1],
+      avg: Math.round(sum / prices.length),
+      count: avail.length, soldOut: false,
+    };
+  }
   const basis = avail.length ? avail : matched;
   const prices = basis.map(p => p.price).sort((a, b) => a - b);
   const sum = prices.reduce((a, b) => a + b, 0);
@@ -2090,7 +2118,7 @@ function _buildRtTotalBar() {
     <span class="dates"><b>${fmtD(dd1)}</b> → <b>${fmtD(dd2)}</b> · ${stayLbl}</span>
     <span class="sep"></span>
     ${airTotal != null ? `<span class="seg air"><span class="lb">항공</span><span class="vl">${WON(airTotal)}</span></span>` : '<span class="seg air"><span class="lb">항공</span><span class="vl" style="color:var(--text3)">—</span></span>'}
-    ${camTotal != null ? `<span class="seg cam"><span class="lb">카멜리아</span><span class="vl">${WON(camTotal)}</span>${camBreakdown}</span>` : ''}
+    ${camTotal != null ? `<span class="seg cam"><span class="lb">카멜리아</span><span class="vl">${WON(camTotal)}</span>${(cam1 && cam1.soldOut) || (cam2 && cam2.soldOut) ? ' <span style="color:#d47070;font-size:10px;font-weight:600">· 매진 포함</span>' : ''}${camBreakdown}</span>` : ''}
     ${recTotal ? `<span class="seg rec"><span class="lb">추천</span><span class="vl">${WON(recTotal)}</span></span>` : ''}
     ${deltaHtml}`;
   return bar;
