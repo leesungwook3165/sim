@@ -2102,23 +2102,13 @@ function _buildRtTotalBar() {
   const dd1 = PARSE_DATE(dStr1), dd2 = PARSE_DATE(dStr2);
   const stayLbl = `${stayNightsFromSel()}박`;
 
-  // 카멜리아 breakdown — 가는편/오는편 각각 서브라인 (운임 + 부대 항목별)
-  let camSubLines = '';
+  // 카멜리아 breakdown — 운임 합계 + 부대비용 합계 (상세 분해는 모달에서)
+  let camBreakdown = '';
   if (camTotal != null && state.settings.includeCamFees !== false && cam1 && cam2) {
-    const fees = _currentFees();
+    const fareSum = cam1.price + cam2.price;
+    const feeSum = camFeesPerAdult(departDir()) + camFeesPerAdult(returnDir());
     const KRW = n => (n || 0).toLocaleString('ko-KR');
-    const sideLine = (sideName, farePrice, dirKey) => {
-      const side = dirKey === 'ret' ? fees.rt : fees.ow;
-      const feeSum = (side.deptax || 0) + (side.fuel || 0) + (side.fund || 0) + (side.term || 0);
-      const feeItems = [];
-      if (side.deptax) feeItems.push(`세금 <b>${KRW(side.deptax)}</b>`);
-      if (side.fuel)   feeItems.push(`유류 <b>${KRW(side.fuel)}</b>`);
-      if (side.term)   feeItems.push(`터미널 <b>${KRW(side.term)}</b>`);
-      if (side.fund)   feeItems.push(`기금 <b>${KRW(side.fund)}</b>`);
-      const feeTail = feeItems.length ? ` <span style="opacity:.7">(${feeItems.join(' · ')})</span>` : '';
-      return `<span class="cam-sub-line"><span class="side">${sideName}</span>운임 <b>${KRW(farePrice)}</b> + 부대 <b>${KRW(feeSum)}</b>${feeTail}</span>`;
-    };
-    camSubLines = sideLine('가는편', cam1.price, departDir()) + sideLine('오는편', cam2.price, returnDir());
+    camBreakdown = ` <span style="color:var(--text3);font-size:10px">(운임 ${KRW(fareSum)}원 + 부대비용 ${KRW(feeSum)}원)</span>`;
   }
 
   // 델타 (카멜리아 vs 항공)
@@ -2138,7 +2128,7 @@ function _buildRtTotalBar() {
     <span class="dates"><b>${fmtD(dd1)}</b> → <b>${fmtD(dd2)}</b> · ${stayLbl}</span>
     <span class="sep"></span>
     ${airTotal != null ? `<span class="seg air"><span class="lb">항공</span><span class="vl">${WON(airTotal)}</span></span>` : '<span class="seg air"><span class="lb">항공</span><span class="vl" style="color:var(--text3)">—</span></span>'}
-    ${camTotal != null ? `<span class="seg cam ${camSubLines ? 'cam-vstack' : ''}"><span class="cam-main"><span class="lb">카멜리아</span><span class="vl">${WON(camTotal)}</span>${(cam1 && cam1.soldOut) || (cam2 && cam2.soldOut) ? ' <span style="color:#d47070;font-size:10px;font-weight:600">· 매진 포함</span>' : ''}</span>${camSubLines}</span>` : ''}
+    ${camTotal != null ? `<span class="seg cam"><span class="lb">카멜리아</span><span class="vl">${WON(camTotal)}</span>${(cam1 && cam1.soldOut) || (cam2 && cam2.soldOut) ? ' <span style="color:#d47070;font-size:10px;font-weight:600">· 매진 포함</span>' : ''}${camBreakdown}</span>` : ''}
     ${recTotal ? `<span class="seg rec"><span class="lb">추천</span><span class="vl">${WON(recTotal)}</span></span>` : ''}
     ${deltaHtml}`;
   return bar;
