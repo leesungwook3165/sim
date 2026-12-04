@@ -97,7 +97,7 @@ _TAG_RE   = re.compile(r'<[^>]+>')
 
 
 _SOLD_OUT_RE = re.compile(r'매진|예약\s*하실\s*수\s*없')
-_QTY_RE      = re.compile(r'\d+\s*실\s*\d+\s*실')
+_QTY_RE      = re.compile(r'(\d+)\s*실\s*(\d+)\s*실')
 _INPUT_RE    = re.compile(r'<input[^>]+class="[^"]*spinner-ow[^"]*"[^>]*>', re.I)
 _KBN_RE      = re.compile(r'''data-kbn=["']?(\d+)''')
 _KBNNAME_RE  = re.compile(r'''data-kbnname=["']([^"']+)''')
@@ -106,11 +106,18 @@ _MFARE_RE    = re.compile(r'''data-member_fare=["']?(\d+)''')
 
 
 def _classify_note(note):
-    """colspan=4 cell 안 텍스트로 가용성 판정 — worker 와 동일 로직."""
-    if not note:                      return False
-    if _SOLD_OUT_RE.search(note):     return False
-    if _QTY_RE.search(note):          return True
-    return False
+    """note 로 가용성 + 잔여실 수량 판정 — worker 와 동일.
+    반환 : (available: bool, rooms: dict|None)
+      rooms = {'remaining': N, 'total': M} 또는 매진이면 {'remaining':0,'total':None}, 미지원 등급이면 None
+    """
+    if not note:
+        return False, None
+    if _SOLD_OUT_RE.search(note):
+        return False, {'remaining': 0, 'total': None}
+    qm = _QTY_RE.search(note)
+    if qm:
+        return True, {'remaining': int(qm.group(1)), 'total': int(qm.group(2))}
+    return False, None
 
 
 def _parse_fares(tr_body):
@@ -153,15 +160,18 @@ def parse_plans(html):
             note = ' '.join(note.split())
         # colspan=4 cell 없으면 표준 '예약 가능' / 있으면 note 로 판정
         if na_m:
-            available = _classify_note(note) and bool(price)
+            av, rooms = _classify_note(note)
+            available = av and bool(price)
         else:
             available = bool(price)
+            rooms = None
         plans.append({
             'plan_id':   id_m.group(1) if id_m else '',
             'name':      name_m.group(1).strip() if name_m else '',
             'price':     price,
             'available': available,
             'note':      note,
+            'rooms':     rooms,   # {remaining, total} — 방 단위 등급(1등 이상)만. 2등은 None
             'fares':     _parse_fares(body),
         })
     bookable = [p['price'] for p in plans if p['available'] and p['price']]

@@ -586,6 +586,14 @@
   .cam-box .cam-grid .pr .tag.ok   { background:rgba(46,204,113,0.18); color:var(--accent2); }
   .cam-box .cam-grid .pr .tag.so   { background:rgba(231,76,60,0.18);  color:#f1958d; }     /* 매진 */
   .cam-box .cam-grid .pr .tag.pax  { background:rgba(90,123,163,0.2);  color:var(--text2); } /* 인원부족 */
+  /* 잔여실 수량 뱃지 — 1등 이상 (방 단위 등급) 만 서버가 제공 */
+  .cam-box .cam-grid .pr .rooms {
+    display:inline-block; margin-left:5px; padding:1px 7px; border-radius:9px;
+    font-size:10px; font-weight:600; letter-spacing:.2px; font-variant-numeric:tabular-nums;
+  }
+  .cam-box .cam-grid .pr .rooms.rm-ok   { background:rgba(46,204,113,0.14); color:var(--accent2); }
+  .cam-box .cam-grid .pr .rooms.rm-low  { background:rgba(230,160,80,0.18); color:#e8ac6a; }
+  .cam-box .cam-grid .pr .rooms.rm-zero { background:rgba(231,76,60,0.12);  color:#c87060; }
   .cam-box .delta { margin-top:8px; font-size:10.5px; color:var(--text2); padding-top:8px;
                     border-top:1px dashed rgba(196,165,114,0.2); }
   .cam-box .delta b { color:#e0c89a; }
@@ -1845,21 +1853,12 @@ function camStatsForClass(dayCam, camClassKey) {
   const opt = CAM_CLASS_OPTIONS.find(o => o.key === camClassKey);
   if (!opt) return null;
   const matched = dayCam.plans.filter(p => p.price && opt.pat.test(p.name || ''));
-  if (!matched.length) return null;
+  if (!matched.length) return null;    // 데이터 자체에 해당 등급 변종 없음 → 미제공
   const avail = matched.filter(p => p.available);
-  // onlyAvailable ON : 예약가능 변종 없으면 null (산정 skip — 셀/합계 미표시)
-  //                OFF : 매진 포함 전 변종 기준 산정 (soldOut flag 로 표기만 분리)
-  if (state.settings.onlyAvailable) {
-    if (!avail.length) return null;
-    const prices = avail.map(p => p.price).sort((a, b) => a - b);
-    const sum = prices.reduce((a, b) => a + b, 0);
-    return {
-      min: prices[0], max: prices[prices.length - 1],
-      avg: Math.round(sum / prices.length),
-      count: avail.length, soldOut: false,
-    };
-  }
-  const basis = avail.length ? avail : matched;
+  // onlyAvailable ON + 가능 변종 ≥1 → 가능 변종만 기준
+  // 그 외 (OFF 또는 전 변종 매진) → 매진 포함 전 변종 기준
+  // → 매진이어도 가격·소계는 항상 반환, soldOut flag 로만 상태 구분.
+  const basis = (state.settings.onlyAvailable && avail.length) ? avail : matched;
   const prices = basis.map(p => p.price).sort((a, b) => a - b);
   const sum = prices.reduce((a, b) => a + b, 0);
   return {
@@ -1904,6 +1903,13 @@ function renderCamPlanRows(plans) {
     const priceTxt = p.price ? p.price.toLocaleString('ko-KR') + '원' : '—';
     const faresLine = _fmtFaresLine(p.fares);
     const sub = faresLine ? `<div class="sub">${faresLine}</div>` : '';
+    // 잔여실 수량 뱃지 — 1등 이상 (방 단위 등급) 만 서버가 제공. 2등실/침대실은 null.
+    let roomBadge = '';
+    if (p.rooms && p.rooms.total != null) {
+      const rem = p.rooms.remaining;
+      const cls = rem === 0 ? 'rm-zero' : rem === 1 ? 'rm-low' : 'rm-ok';
+      roomBadge = `<span class="rooms ${cls}" title="잔여 ${rem}실 / 총 ${p.rooms.total}실">잔여 ${rem}/${p.rooms.total} 실</span>`;
+    }
     return `
       <div class="row">
         <div class="nm">
@@ -1912,6 +1918,7 @@ function renderCamPlanRows(plans) {
         </div>
         <div class="pr ${p.available ? '' : 'na'}">
           <span class="val">${priceTxt}</span>
+          ${roomBadge}
           <span class="tag ${st.cls}" title="${esc(st.title)}">${st.lbl}</span>
         </div>
       </div>`;
