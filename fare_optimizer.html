@@ -1978,9 +1978,9 @@ async function fillCamellia(dates, dirKey, statusPrefix, onProgress) {
     return !(c && (Date.now() - (c.fetchedAt || 0)) < CACHE_TTL(i) * 3600 * 1000);
   });
   const statusEl = document.getElementById('statusMode');
-  // CHUNK 48 : Cloudflare Free plan subrequest 50 한도 턱밑 (1 POST + 1 fees + 48 GET).
-  // 방향당 호출 1번(≤60일) 또는 2번(>60일)으로 축소 → 세션 수립 반복 비용 제거.
-  const CHUNK = 48;
+  // CHUNK 30 : 보수적 기본값 — koreaferry 브라우저 트래픽과 비슷한 수준이라
+  // throttle 안 걸림. 방향당 4 chunk 순차 → ~50초 수준으로 안정.
+  const CHUNK = 30;
   const CONCURRENCY = 1;
   let done = 0, fail = 0;
   const allChunks = [];
