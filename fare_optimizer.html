@@ -2093,12 +2093,22 @@ function _buildRtTotalBar() {
   const dd1 = PARSE_DATE(dStr1), dd2 = PARSE_DATE(dStr2);
   const stayLbl = `${stayNightsFromSel()}박`;
 
-  // 카멜리아 breakdown (왕복 운임 + 부대비용 합 분리) — 체크 ON 시
+  // 카멜리아 breakdown (왕복 운임 + 부대비용 항목별 분해) — 체크 ON 시
   let camBreakdown = '';
   if (camTotal != null && state.settings.includeCamFees !== false && cam1 && cam2) {
     const fareSum = cam1.price + cam2.price;
-    const feeSum = camFeesPerAdult(departDir()) + camFeesPerAdult(returnDir());
-    camBreakdown = ` <span style="color:var(--text3);font-size:10px">(운임 ${fareSum.toLocaleString('ko-KR')} + 부대 ${feeSum.toLocaleString('ko-KR')})</span>`;
+    const fees = _currentFees();
+    const deptax = (fees.ow.deptax || 0) + (fees.rt.deptax || 0);
+    const fuel   = (fees.ow.fuel   || 0) + (fees.rt.fuel   || 0);
+    const fund   = (fees.ow.fund   || 0) + (fees.rt.fund   || 0);
+    const term   = (fees.ow.term   || 0) + (fees.rt.term   || 0);
+    const KRW = n => n.toLocaleString('ko-KR');
+    const items = [`운임 ${KRW(fareSum)}`];
+    if (deptax) items.push(`세금 ${KRW(deptax)}`);
+    if (fuel)   items.push(`유류 ${KRW(fuel)}`);
+    if (term)   items.push(`터미널 ${KRW(term)}`);
+    if (fund)   items.push(`기금 ${KRW(fund)}`);
+    camBreakdown = ` <span style="color:var(--text3);font-size:10px">(${items.join(' · ')})</span>`;
   }
 
   // 델타 (카멜리아 vs 항공)
@@ -2793,10 +2803,10 @@ function populateModal(dStr, dirKey) {
         : '<span style="color:#e0a050">● FALLBACK</span> 하드코딩 (Worker 재배포 전/수신 실패)';
       const KRW = n => (n || 0).toLocaleString('ko-KR');
       const FEE_META = [
-        { key:'deptax', name:'출국세',   desc:'국가 부과 (한국 측 PUS 6,000₩ · 일본 측 FUK 円환산)' },
-        { key:'fuel',   name:'유류할증', desc:'월 단위 선사 공지. 국제유가 연동, 부두 급유분 보전용' },
-        { key:'fund',   name:'관광기금', desc:'국민관광진흥법 · 성인 1인 부과 (PUS 출항에만)' },
-        { key:'term',   name:'터미널사용료', desc:'하카타국제여객터미널 시설 사용료 (성인가)' },
+        { key:'deptax', name:'출국세',     desc:'출항지 국가 부과 세금 (한국 6,000₩ · 일본 円환산 ~28,000₩)' },
+        { key:'fuel',   name:'유류할증',   desc:'국제유가 변동분 운임 보전 — 선사가 월 단위 조정 공지' },
+        { key:'fund',   name:'관광기금',   desc:'국민관광진흥기금 (문체부 소관, 한국 출항 성인 1,000₩)' },
+        { key:'term',   name:'터미널사용료', desc:'출항 터미널 시설 사용료 (하카타 성인 4,660₩ · 부산 0₩)' },
       ];
       // 방향별 분해
       const sideBlock = (dirKey, legName) => {
