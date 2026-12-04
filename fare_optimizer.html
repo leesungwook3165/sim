@@ -1979,10 +1979,13 @@ async function fillCamellia(dates, dirKey, statusPrefix, onProgress) {
   });
   const statusEl = document.getElementById('statusMode');
   const CHUNK = 30;
+  // chunk 병렬도 — CONCURRENCY 개를 Promise.all 로 동시 발사. 2 이면 ~2배 빠름,
+  // koreaferry 세션 수립이 2건 동시 걸리지만 테스트상 안정. 3+ 는 rate limit 위험.
+  const CONCURRENCY = 2;
   let done = 0, fail = 0;
-  for (let b = 0; b < toFetch.length; b += CHUNK) {
-    if (run !== _camRun) return;
-    const chunk = toFetch.slice(b, b + CHUNK);
+  const allChunks = [];
+  for (let b = 0; b < toFetch.length; b += CHUNK) allChunks.push(toFetch.slice(b, b + CHUNK));
+  const processChunk = async (chunk) => {
     try {
       const resp = await camelliaBatchFetch(dirKey, chunk);
       const items = (resp && resp.items) || [];
@@ -2008,12 +2011,16 @@ async function fillCamellia(dates, dirKey, statusPrefix, onProgress) {
       fail += chunk.length;
       console.warn('[Camellia batch]', dirKey, 'chunk failed:', e.message || e);
     }
+  };
+  // CONCURRENCY 개씩 묶어 Promise.all → 한 그룹 끝나면 다음 그룹 시작
+  for (let g = 0; g < allChunks.length; g += CONCURRENCY) {
+    if (run !== _camRun) return;
+    const parallel = allChunks.slice(g, g + CONCURRENCY);
+    await Promise.all(parallel.map(processChunk));
     if (run !== _camRun) return;
     if (onProgress) onProgress(Math.min(done + fail, toFetch.length), toFetch.length);
     saveData();
-    if (b + CHUNK < toFetch.length) await new Promise(r => setTimeout(r, 50));
   }
-  saveData();
   const dirLbl = dirKey === 'ret' ? '오는편' : '가는편';
   statusEl.textContent = `${statusPrefix} · 카멜리아 ${dirLbl} ${done}건` + (fail ? ` (실패 ${fail})` : '');
 }
