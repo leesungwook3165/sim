@@ -615,7 +615,7 @@
 
 <header>
   <div>
-    <h1>부산-하카타 운임 최적화 캘린더<span class="sub">PUS ↔ FUK · 60일 벤치마크</span></h1>
+    <h1>부산-하카타 운임 최적화 캘린더<span class="sub">PUS ↔ FUK · 4개월 벤치마크</span></h1>
   </div>
   <div class="spacer"></div>
   <div class="status">
@@ -653,7 +653,7 @@
         <button onclick="shiftRange(+30)">►</button>
         <button onclick="resetRange()" title="오늘 기준 4개월로 되돌리기">오늘부터</button>
       </div>
-      <button class="primary" onclick="refreshAll()" id="btnRefresh">60일 재조회</button>
+      <button class="primary" onclick="refreshAll()" id="btnRefresh">4개월 재조회</button>
 
       <div class="basis-pick" title="캘린더 셀 큰 숫자·페리 추천 운임의 기준">
         <span class="lbl">기준:</span>
@@ -814,7 +814,7 @@
       </div>
       <div style="font-size:10.5px; color:var(--text3); margin-top:6px; line-height:1.5">
         해제 시 실제 Google Flights 호출. <b>월 250회 무료 플랜</b> 기준 재조회 1회당 최대 <b>20 호출</b> (샘플링)·
-        <br>D-0~6: 매일 / D-7~30: 3일 간격 / D-31~60: 7일 간격. 샘플 사이는 보간.
+        <br>D-0~6: 매일 / D-7~30: 4일 간격 / D-31~60: 7일 간격 / D-61~120: 14일 간격. 샘플 사이는 보간.
       </div>
       <button onclick="clearCache()" style="margin-top:10px; width:100%; padding:6px 10px; font-size:11.5px; background:var(--bg3); color:var(--text2); border:1px solid var(--border); border-radius:5px; cursor:pointer">
         캐시 전체 비우기 (localStorage 데이터 삭제)
@@ -1491,7 +1491,7 @@ function calcFerry(d) {
 }
 
 // ══════════════════════════════════════════════════════════════════
-//  60일 전체 조회 (더미 즉시 / 실제 샘플링)
+//  4개월(120일) 전체 조회 (더미 즉시 / 실제 샘플링)
 // ══════════════════════════════════════════════════════════════════
 async function refreshAll() {
   const btn = document.getElementById('btnRefresh');
@@ -3005,7 +3005,7 @@ function saveKey() {
   if (mockChk) mockChk.checked = false;
   renderKeyState();
   renderQuotaUI();
-  showKeyNotice('키 저장 완료 · 실제 모드로 전환됨 — "60일 재조회" 눌러 호출 시작', 'ok');
+  showKeyNotice('키 저장 완료 · 실제 모드로 전환됨 — "4개월 재조회" 눌러 호출 시작', 'ok');
 }
 function clearKey() {
   localStorage.removeItem('serpApiKey');
@@ -3065,7 +3065,7 @@ function clearCache() {
   state.rtReturn = null;
   renderCalendar();
   renderDetail();
-  showKeyNotice('캐시 삭제 완료 — "60일 재조회" 눌러 새로 채우세요', 'ok');
+  showKeyNotice('캐시 삭제 완료 — "4개월 재조회" 눌러 새로 채우세요', 'ok');
 }
 function onModeChange() {
   state.mock = document.getElementById('useMock').checked;
