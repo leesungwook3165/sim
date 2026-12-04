@@ -1962,9 +1962,12 @@ function camView(cam) {
 // 카멜리아 전 날짜 조회 — batch 엔드포인트 사용 (1 POST + N GET, 서버 파싱).
 //   dirKey : 'out' → 가는편, bucket:camellia / 'ret' → 오는편, bucket:camellia_ret
 // N개 날짜를 ~30개씩 청크로 나눠 호출 (HTTP URL 길이 제한 + 응답 크기 완충).
-let _camRun = 0;
+// run counter 는 방향별 분리 — 같은 refreshAll 내 양방향 동시 실행이 서로를
+// 취소하는 race condition 방지 ('새 refresh 트리거 시 이전 run 중단' 은 유지).
+const _camRun = { out: 0, ret: 0 };
 async function fillCamellia(dates, dirKey, statusPrefix, onProgress) {
-  const run = ++_camRun;
+  const dirSlot = dirKey === 'ret' ? 'ret' : 'out';
+  const run = ++_camRun[dirSlot];
   const bucketName = dirKey === 'ret' ? 'camellia_ret' : 'camellia';
   if (!state.data[bucketName]) state.data[bucketName] = {};
   const bucket = state.data[bucketName];
@@ -2014,10 +2017,10 @@ async function fillCamellia(dates, dirKey, statusPrefix, onProgress) {
   };
   // CONCURRENCY 개씩 묶어 Promise.all → 한 그룹 끝나면 다음 그룹 시작
   for (let g = 0; g < allChunks.length; g += CONCURRENCY) {
-    if (run !== _camRun) return;
+    if (run !== _camRun[dirSlot]) return;
     const parallel = allChunks.slice(g, g + CONCURRENCY);
     await Promise.all(parallel.map(processChunk));
-    if (run !== _camRun) return;
+    if (run !== _camRun[dirSlot]) return;
     if (onProgress) onProgress(Math.min(done + fail, toFetch.length), toFetch.length);
     saveData();
   }
