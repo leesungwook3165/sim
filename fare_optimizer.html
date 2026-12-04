@@ -1922,13 +1922,10 @@ function renderCamPlanRows(plans) {
     const priceTxt = p.price ? p.price.toLocaleString('ko-KR') + '원' : '—';
     const faresLine = _fmtFaresLine(p.fares);
     const sub = faresLine ? `<div class="sub">${faresLine}</div>` : '';
-    // 잔여실 수량 뱃지 — 1등 이상 (방 단위 등급) 만 서버가 제공. 2등실/침대실은 null.
-    let roomBadge = '';
-    if (p.rooms && p.rooms.total != null) {
-      const rem = p.rooms.remaining;
-      const cls = rem === 0 ? 'rm-zero' : rem === 1 ? 'rm-low' : 'rm-ok';
-      roomBadge = `<span class="rooms ${cls}" title="잔여 ${rem}실 / 총 ${p.rooms.total}실">잔여 ${rem}/${p.rooms.total} 실</span>`;
-    }
+    // 잔여실 수량 뱃지 제거 — koreaferry 의 "X 실 Y 실" 은 "잔여/전체" 가 아니라
+    // "[현재 실 번호 라벨] + [다음 실 추가 템플릿 라벨]" 이었음. 실제 잔여수량
+    // 정보는 koreaferry 서버가 노출하지 않음. 매진/가능 바이너리만 신뢰 가능.
+    const roomBadge = '';
     return `
       <div class="row">
         <div class="nm">

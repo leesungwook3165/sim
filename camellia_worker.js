@@ -119,11 +119,12 @@ async function fetchPlanHtml(dirKey, date, cookieStr) {
 //   "실 ... 실" (예: "1 실 1 실" — 남은 실/전체 실 수량 표시) → available
 //   그 외 (빈 cell 등) → 기본 unavailable
 function _classifyNote(note) {
-  if (!note) return { available: false, rooms: null };
-  if (/매진|예약\s*하실\s*수\s*없/.test(note)) return { available: false, rooms: { remaining: 0, total: null } };
-  const m = /(\d+)\s*실\s*(\d+)\s*실/.exec(note);
-  if (m) return { available: true, rooms: { remaining: parseInt(m[1], 10), total: parseInt(m[2], 10) } };
-  return { available: false, rooms: null };
+  // "X 실 Y 실" 은 '잔여/전체' 가 아니라 '현재 실 라벨 + 다음 실 추가 템플릿 라벨'
+  // 이었음. 실제 잔여수량은 koreaferry 가 노출하지 않음 — 매진/가능 바이너리만.
+  if (!note) return { available: false };
+  if (/매진|예약\s*하실\s*수\s*없/.test(note)) return { available: false };
+  if (/\d+\s*실/.test(note))                    return { available: true };
+  return { available: false };
 }
 
 // <input class="spinner-ow ..."> 태그 내부 data-* 로 연령별 요금 추출.
@@ -165,7 +166,7 @@ function parsePlans(html) {
     const naM   = /<td[^>]*colspan=["']?4["']?[^>]*>([\s\S]*?)<\/td>/.exec(body);
     const price = prM ? parseInt(prM[1].replace(/,/g, ''), 10) : null;
     const note  = naM ? naM[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
-    const info  = naM ? _classifyNote(note) : { available: Number.isFinite(price), rooms: null };
+    const info  = naM ? _classifyNote(note) : { available: Number.isFinite(price) };
     const available = info.available && Number.isFinite(price);
     plans.push({
       plan_id:   idM ? idM[1] : '',
@@ -173,7 +174,6 @@ function parsePlans(html) {
       price:     Number.isFinite(price) ? price : null,
       available,
       note,
-      rooms:     info.rooms,    // { remaining, total } — 방 단위 등급(1등 이상)만 수량 노출. 2등실은 null
       fares:     _parseFares(body),
     });
   }
