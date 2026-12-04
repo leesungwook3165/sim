@@ -488,6 +488,36 @@
     padding:4px 0; border-bottom:1px dashed rgba(196,165,114,0.18);
   }
   .cam-box .cam-rt-sub b { color:#e0c89a; font-variant-numeric:tabular-nums; }
+  /* 모달 부대비용 상세 분해 박스 */
+  .cam-box .fee-detail-box {
+    margin:8px 0 6px; padding:8px 10px; background:rgba(196,165,114,0.06);
+    border:1px solid rgba(196,165,114,0.22); border-radius:5px;
+  }
+  .cam-box .fee-detail-box .fee-detail-head {
+    display:flex; justify-content:space-between; align-items:center;
+    font-size:11px; color:#c4a572; font-weight:700; margin-bottom:6px; letter-spacing:.2px;
+  }
+  .cam-box .fee-detail-box .fee-src { font-size:10px; font-weight:400; color:var(--text3); }
+  .cam-box .fee-detail-box .fee-side { margin-bottom:6px; }
+  .cam-box .fee-detail-box .fee-side:last-of-type { margin-bottom:0; }
+  .cam-box .fee-detail-box .fee-side-head {
+    display:flex; justify-content:space-between; align-items:baseline;
+    font-size:11px; color:var(--text2); padding:3px 2px; border-bottom:1px dashed rgba(196,165,114,0.22);
+  }
+  .cam-box .fee-detail-box .fee-side-head b { color:#e0c89a; }
+  .cam-box .fee-detail-box .fee-side-head .side-sum { font-size:10.5px; color:var(--text3); }
+  .cam-box .fee-detail-box .fee-side-head .side-sum b { color:#e0c89a; font-variant-numeric:tabular-nums; }
+  .cam-box .fee-detail-box .fee-tbl { width:100%; border-collapse:collapse; margin-top:3px; }
+  .cam-box .fee-detail-box .fee-tbl td { padding:2px 6px 2px 0; font-size:10.5px; }
+  .cam-box .fee-detail-box .fee-tbl td.lbl { color:var(--text2); width:70px; }
+  .cam-box .fee-detail-box .fee-tbl td.val { color:var(--text); text-align:right; width:80px; font-variant-numeric:tabular-nums; }
+  .cam-box .fee-detail-box .fee-tbl td.desc { color:var(--text3); font-size:10px; padding-left:8px; }
+  .cam-box .fee-detail-box .fee-grand {
+    margin-top:6px; padding:4px 6px; text-align:right;
+    font-size:11.5px; color:#c4a572; letter-spacing:.2px;
+    background:rgba(196,165,114,0.12); border-radius:3px;
+  }
+  .cam-box .fee-detail-box .fee-grand b { color:#f4d9a8; font-weight:700; font-variant-numeric:tabular-nums; font-size:13px; }
   .cam-box .cam-head .nm { font-size:12px; color:#e0c89a; font-weight:700; }
   .cam-box .cam-head .sub { font-size:10.5px; color:#8a7555; }
   .cam-box .cam-head .ref-btn {
@@ -2251,18 +2281,11 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
         let camRowRt = '';
         if (camRtTotal != null) {
           const camStyle = camRtSoldOut ? 'style="opacity:.6"' : '';
-          const camFareSum = (depCv.price + cv.price);
-          const feeDep = camFeesPerAdult(departDir());
-          const feeRet = camFeesPerAdult(returnDir());
-          const feeTotal = feeDep + feeRet;
-          const camSubRt = state.settings.includeCamFees !== false
-            ? `<div class="cam-sub" ${camStyle}>운임 <b>${WON_MAN(camFareSum)}</b> + 부대 <b>${WON_MAN(feeTotal)}</b> <span style="color:#a89060">(가 ${WON_MAN(feeDep)} · 오 ${WON_MAN(feeRet)})</span></div>`
-            : '';
           camRowRt = `<div class="cam-row" ${camStyle}>
                         <span class="lbl">왕복카</span>
                         <span class="val">${WON_MAN(camRtTotal)}</span>
                         <span class="k">${abbrUnit()}${camRtSoldOut ? ' 매진' : ''}</span>
-                      </div>${camSubRt}`;
+                      </div>`;
         }
         // 오는날 뱃지 — 이 셀이 선택된 return 이면
         const isReturnCell = state.rtReturn && state.rtReturn.date === dStr;
@@ -2274,20 +2297,16 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
            ${camRowRt}
            <div class="ferry" ${interpStyle}><span class="lbl">추천</span><span class="val">${WON_MAN((depData && depData.ferryRec || 0) + (dat.ferryRec || 0))}</span><span class="k">${abbrUnit()}</span></div>`;
       } else {
-        // 편도 또는 왕복 가는편 — 선택 등급 운임 + 부대비용 + 매진·미제공 명시
+        // 편도 또는 왕복 가는편 — 선택 등급 운임 + 부대비용 합계 (상세는 모달)
         let camRow = '';
         if (cv) {
-          const feeAmt = camFeesPerAdult(dir.key);
           const total = camFullPrice(cv.price, dir.key);
           const camStyle = cv.soldOut ? 'style="opacity:.6"' : '';
-          const camSub = state.settings.includeCamFees !== false
-            ? `<div class="cam-sub" ${camStyle}>운임 <b>${WON_MAN(cv.price)}</b> + 부대 <b>${WON_MAN(feeAmt)}</b></div>`
-            : '';
           camRow = `<div class="cam-row" ${camStyle}>
                       <span class="lbl">카멜리아</span>
                       <span class="val">${WON_MAN(total)}</span>
                       <span class="k">${abbrUnit()}${cv.soldOut ? ' 매진' : ''}</span>
-                    </div>${camSub}`;
+                    </div>`;
         } else if (cam && Array.isArray(cam.plans) && cam.plans.length) {
           // 선택 등급의 변종이 아예 데이터에 없음 — "미제공" 표기
           camRow = `<div class="cam-row" style="opacity:.5">
@@ -2319,11 +2338,7 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
       const hasCamPlans = cam2 && Array.isArray(cam2.plans) && cam2.plans.length;
       if (cv2) {
         const camStyle2 = cv2.soldOut ? 'style="opacity:.6"' : '';
-        const feeAmt2 = camFeesPerAdult(dir.key);
         const total2 = camFullPrice(cv2.price, dir.key);
-        const camSub2 = state.settings.includeCamFees !== false
-          ? `<div class="cam-sub" ${camStyle2}>운임 <b>${WON_MAN(cv2.price)}</b> + 부대 <b>${WON_MAN(feeAmt2)}</b></div>`
-          : '';
         cell.innerHTML =
           `<div class="d${dowCls}">${d}${todayDot}</div>
            <div class="air-row" style="opacity:.45"><span class="lbl">항공</span><span class="val" style="color:var(--text3)">—</span></div>
@@ -2331,7 +2346,7 @@ function renderMonth(firstOfMonth, rangeStart, rangeEnd, dir) {
              <span class="lbl">카멜리아</span>
              <span class="val">${WON_MAN(total2)}</span>
              <span class="k">${abbrUnit()}${cv2.soldOut ? ' 매진' : ''}</span>
-           </div>${camSub2}`;
+           </div>`;
       } else if (hasCamPlans) {
         cell.innerHTML =
           `<div class="d${dowCls}">${d}${todayDot}</div>
@@ -2726,6 +2741,7 @@ function populateModal(dStr, dirKey) {
     const returnFare = isClickDepart ? (otherCam ? otherCam.price : 0) : cv.price;
     const departFees = camFeesPerAdult(departDir());
     const returnFees = camFeesPerAdult(returnDir());
+    // 왕복 운임+부대 요약 (상세 분해는 아래 feeDetailBox 에서)
     let rtSubline = '';
     if (isRoundMode && otherCam) {
       if (state.settings.includeCamFees !== false) {
@@ -2737,6 +2753,61 @@ function populateModal(dStr, dirKey) {
       } else {
         rtSubline = `<div class="cam-rt-sub">가는 <b>${departPrice.toLocaleString('ko-KR')}</b>원 + 오는 <b>${returnPrice.toLocaleString('ko-KR')}</b>원 · 카멜리아는 왕복 번들 할인 없음 (편도×2)</div>`;
       }
+    }
+
+    // 부대비용 상세 분해 — 체크 ON 일 때만 노출
+    let feeDetailBox = '';
+    if (state.settings.includeCamFees !== false) {
+      const fees = _currentFees();
+      const isLive = !!(state.data && state.data.camFees);
+      const srcTag = isLive
+        ? '<span style="color:#5fc55f">● LIVE</span> koreaferry.co.kr 실시간 수신'
+        : '<span style="color:#e0a050">● FALLBACK</span> 하드코딩 (Worker 재배포 전/수신 실패)';
+      const KRW = n => (n || 0).toLocaleString('ko-KR');
+      const FEE_META = [
+        { key:'deptax', name:'출국세',   desc:'국가 부과 (한국 측 PUS 6,000₩ · 일본 측 FUK 円환산)' },
+        { key:'fuel',   name:'유류할증', desc:'월 단위 선사 공지. 국제유가 연동, 부두 급유분 보전용' },
+        { key:'fund',   name:'관광기금', desc:'국민관광진흥법 · 성인 1인 부과 (PUS 출항에만)' },
+        { key:'term',   name:'터미널사용료', desc:'하카타국제여객터미널 시설 사용료 (성인가)' },
+      ];
+      // 방향별 분해
+      const sideBlock = (dirKey, legName) => {
+        const sideFees = dirKey === 'ret' ? fees.rt : fees.ow;
+        const sum = (sideFees.deptax || 0) + (sideFees.fuel || 0) + (sideFees.fund || 0) + (sideFees.term || 0);
+        const phys = dirKey === 'ret' ? 'FUK→PUS' : 'PUS→FUK';
+        const rows = FEE_META.map(m => {
+          const v = sideFees[m.key] || 0;
+          const skip = v === 0 ? ' style="opacity:.45"' : '';
+          return `<tr${skip}>
+            <td class="lbl">${m.name}</td>
+            <td class="val">${KRW(v)}원</td>
+            <td class="desc">${m.desc}</td>
+          </tr>`;
+        }).join('');
+        return `
+          <div class="fee-side">
+            <div class="fee-side-head"><b>${legName}</b> <span style="color:var(--text3);font-weight:400">${phys}</span>
+              <span class="side-sum">소계 <b>${KRW(sum)}</b>원</span>
+            </div>
+            <table class="fee-tbl">${rows}</table>
+          </div>`;
+      };
+      let sidesHtml;
+      if (isRoundMode && otherCam) {
+        sidesHtml = sideBlock(departDir(), '가는편') + sideBlock(returnDir(), '오는편');
+      } else {
+        sidesHtml = sideBlock(dirKey, isClickDepart ? '가는편' : (isRoundMode ? '오는편' : '편도'));
+      }
+      const grandTotal = isRoundMode && otherCam ? (departFees + returnFees) : camFeesPerAdult(dirKey);
+      feeDetailBox = `
+        <div class="fee-detail-box">
+          <div class="fee-detail-head">
+            <span>부대비용 상세 (성인 1인 기준)</span>
+            <span class="fee-src">${srcTag}</span>
+          </div>
+          ${sidesHtml}
+          <div class="fee-grand">${isRoundMode && otherCam ? '왕복' : '편도'} 부대비용 합계 <b>${KRW(grandTotal)}</b>원</div>
+        </div>`;
     }
 
     // 선택된 등급 (2등실/1등실/특등실) 내 변종 저/평/고 — 부대비용 포함 반영
@@ -2764,6 +2835,7 @@ function populateModal(dStr, dirKey) {
         </div>
         ${rtSubline}
         ${camClassStatsRow}
+        ${feeDetailBox}
         <div class="cam-note">성인가 기준 · 연령별 요금은 활성 등급에만 표기 (서버 제약)</div>
         <div class="cam-grid">
           ${planRows}
