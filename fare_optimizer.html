@@ -55,7 +55,7 @@
   }
   .toolbar .basis-pick .lbl, .toolbar .class-pick .lbl,
   .toolbar .trip-pick .lbl {
-    padding:0 8px 0 10px; font-size:11px; color:var(--text3);
+    padding:0 8px 0 10px; font-size:11px; color:var(--text3); white-space:nowrap;
   }
   /* class-pick 안 select (카멜리아·고속선 등급) */
   .toolbar .class-pick select {
@@ -677,10 +677,12 @@
 
       <div class="class-pick" title="항공 좌석 등급 — 변경 시 캐시 폐기 후 재조회 필요">
         <span class="lbl">항공:</span>
-        <button data-tc="1" onclick="setClass(1)">이코노미</button>
-        <button data-tc="2" onclick="setClass(2)">프리미엄</button>
-        <button data-tc="3" onclick="setClass(3)">비즈니스</button>
-        <button data-tc="4" onclick="setClass(4)">퍼스트</button>
+        <select id="airClassSel" onchange="setClass(+this.value)">
+          <option value="1">이코노미</option>
+          <option value="2">프리미엄</option>
+          <option value="3">비즈니스</option>
+          <option value="4">퍼스트</option>
+        </select>
       </div>
 
       <div class="class-pick cam-class-pick" title="카멜리아 등급 — 캘린더 셀에 이 등급 가격 표시 (실속Ⅰ/Ⅱ 통합 중 최저)">
@@ -1062,10 +1064,9 @@ function applySettingsToUI() {
   document.querySelectorAll('.basis-pick button[data-basis]').forEach(b => {
     b.classList.toggle('on', b.dataset.basis === state.settings.basis);
   });
-  // 좌석 등급 버튼 하이라이트
-  document.querySelectorAll('.class-pick button[data-tc]').forEach(b => {
-    b.classList.toggle('on', +b.dataset.tc === state.settings.travelClass);
-  });
+  // 항공 좌석 등급 드롭다운 동기화 (이코노미 기본)
+  const airSel = document.getElementById('airClassSel');
+  if (airSel) airSel.value = String(state.settings.travelClass || 1);
   // 카멜리아 등급 드롭다운 — 옵션 리셋 (3-category 로 교체됨) + 선택값 동기화
   const camSel = document.getElementById('camClassSel');
   if (camSel) {
