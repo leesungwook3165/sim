@@ -275,6 +275,8 @@
   }
   .rt-total-bar .seg.cam.cam-vstack .cam-sub-line .side { color:#b8956b; font-weight:600; margin-right:4px; }
   .rt-total-bar .seg.cam.cam-vstack .cam-sub-line b { color:var(--text2); font-weight:600; }
+  .rt-total-bar .seg.cam.cam-vstack .cam-sub-line .fee-items { color:var(--text3); opacity:.85; margin-left:2px; }
+  .rt-total-bar .seg.cam.cam-vstack .cam-sub-line .fee-items b { color:#9a8470; font-weight:500; }
   .rt-total-bar .seg.rec .vl { color:var(--accent); font-size:13.5px; }
   .rt-total-bar .sep { width:1px; height:14px; background:var(--border2); }
   .rt-total-bar .dates { color:var(--text2); font-variant-numeric:tabular-nums; letter-spacing:.2px; }
@@ -2125,7 +2127,7 @@ function _buildRtTotalBar() {
   const dd1 = PARSE_DATE(dStr1), dd2 = PARSE_DATE(dStr2);
   const stayLbl = `${stayNightsFromSel()}박`;
 
-  // 카멜리아 breakdown — 합계 1줄 + 가는편/오는편 2줄 세로 스택
+  // 카멜리아 breakdown — 합계 1줄 + 가는편/오는편 2줄 (각각 부대비용 항목별 상세)
   let camBreakdown = '';
   let camSubLines = '';
   if (camTotal != null && state.settings.includeCamFees !== false && cam1 && cam2) {
@@ -2134,10 +2136,21 @@ function _buildRtTotalBar() {
     const feeRet = camFeesPerAdult(returnDir());
     const feeSum = feeDep + feeRet;
     const KRW = n => (n || 0).toLocaleString('ko-KR');
+    const fees = _currentFees();
     camBreakdown = ` <span style="color:var(--text3);font-size:10px">(운임 ${KRW(fareSum)}원 + 부대비용 ${KRW(feeSum)}원)</span>`;
+    // 방향별 부대비용 항목 리스트 (0원 항목은 자동 skip)
+    const feeItems = (dirKey) => {
+      const side = dirKey === 'ret' ? fees.rt : fees.ow;
+      const parts = [];
+      if (side.deptax) parts.push(`세금 <b>${KRW(side.deptax)}원</b>`);
+      if (side.fuel)   parts.push(`유류 <b>${KRW(side.fuel)}원</b>`);
+      if (side.fund)   parts.push(`기금 <b>${KRW(side.fund)}원</b>`);
+      if (side.term)   parts.push(`터미널 <b>${KRW(side.term)}원</b>`);
+      return parts.join(' · ');
+    };
     camSubLines =
-      `<span class="cam-sub-line"><span class="side">가는편</span>운임 <b>${KRW(cam1.price)}원</b> + 부대비용 <b>${KRW(feeDep)}원</b></span>` +
-      `<span class="cam-sub-line"><span class="side">오는편</span>운임 <b>${KRW(cam2.price)}원</b> + 부대비용 <b>${KRW(feeRet)}원</b></span>`;
+      `<span class="cam-sub-line"><span class="side">가는편</span>운임 <b>${KRW(cam1.price)}원</b> + 부대비용 <b>${KRW(feeDep)}원</b> <span class="fee-items">(${feeItems(departDir())})</span></span>` +
+      `<span class="cam-sub-line"><span class="side">오는편</span>운임 <b>${KRW(cam2.price)}원</b> + 부대비용 <b>${KRW(feeRet)}원</b> <span class="fee-items">(${feeItems(returnDir())})</span></span>`;
   }
 
   // 델타 (카멜리아 vs 항공)
