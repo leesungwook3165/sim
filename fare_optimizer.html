@@ -1979,9 +1979,9 @@ async function fillCamellia(dates, dirKey, statusPrefix, onProgress) {
   });
   const statusEl = document.getElementById('statusMode');
   const CHUNK = 30;
-  // chunk 병렬도 — CONCURRENCY 개를 Promise.all 로 동시 발사. 2 이면 ~2배 빠름,
-  // koreaferry 세션 수립이 2건 동시 걸리지만 테스트상 안정. 3+ 는 rate limit 위험.
-  const CONCURRENCY = 2;
+  // chunk 병렬도 — 1 = 순차. 2 로 올렸더니 양방향(또 각 2 세션) = 동시 4 세션 되면서
+  // koreaferry 가 각 응답을 지연시킴 (실측 1~1.5분 vs 예상 30초). 1 유지 권장.
+  const CONCURRENCY = 1;
   let done = 0, fail = 0;
   const allChunks = [];
   for (let b = 0; b < toFetch.length; b += CHUNK) allChunks.push(toFetch.slice(b, b + CHUNK));
