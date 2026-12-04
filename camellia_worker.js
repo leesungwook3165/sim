@@ -240,9 +240,10 @@ async function handleCamelliaBatch(request, cors) {
   // live 부대비용 추출 (plan GET 과 병렬) — koreaferry 공식 cost 객체
   const feesPromise = fetchLiveFees(cookieStr);
 
-  // N개 날짜 병렬 GET — 세션 쿠키 공유. koreaferry 서버 부담 완화 위해 4개씩 배치.
-  const BATCH = 4;
-  const SLEEP = 150;
+  // N개 날짜 병렬 GET — 세션 쿠키 공유. 속도 vs koreaferry rate limit 균형.
+  // BATCH 6 / SLEEP 80ms → 1 chunk 당 ~1.5초 (기존 2~3초 대비 ~40% 단축).
+  const BATCH = 6;
+  const SLEEP = 80;
   const results = new Array(dates.length);
 
   for (let b = 0; b < dates.length; b += BATCH) {
