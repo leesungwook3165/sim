@@ -1,11 +1,11 @@
 {
-  "fetched_at": "2026-12-16T19:21:54+09:00",
+  "fetched_at": "2026-12-17T06:29:57+09:00",
   "price_date": "2026-12-16",
   "vlsfo_usd_per_mt": 750.0,
   "lsmgo_usd_per_mt": 950.0,
-  "usd_krw_rate": 1341.55,
-  "jpy_krw_rate": 8.279,
-  "fx_date": "2026-12-15",
+  "usd_krw_rate": 1351.5,
+  "jpy_krw_rate": 8.3419,
+  "fx_date": "2026-12-16",
   "source_url": "https://www.bunkerindex.com/prices/port.php?p=109&n=busan-republic-of-korea",
   "fx_source_url": "https://frankfurter.dev/"
 }
